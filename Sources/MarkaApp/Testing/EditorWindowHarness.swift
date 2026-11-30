@@ -45,6 +45,21 @@ public final class EditorWindowHarness {
     public var codeBackgroundCount: Int { controller.testCodeBackgroundCount }
     public var codeBackgroundsStayOnPages: Bool { controller.testCodeBackgroundsStayOnPages }
     public var tableOverlayCount: Int { controller.testTableOverlayCount }
+    public var allTableSliceCount: Int { controller.testAllTableSliceCount }
+    public var headingRuleCount: Int { controller.testHeadingRuleCount }
+    /// Pages the canvas draws for a dirty rect covering `page` (and a little around it).
+    public func pagesDrawn(forPage page: Int) -> [Int] { controller.testPagesDrawn(forPage: page) }
+    public var liveTableSliceCount: Int { controller.testLiveTableSliceCount }
+
+    /// Weak references to the current table overlays (`true` while one is still alive). Create and
+    /// replace the tables inside one `autoreleasepool`: AppKit autoreleases views it hands out, and
+    /// calls made straight from the test's `main()` land in a pool that is never drained.
+    public func weakTableOverlays() -> [() -> Bool] { controller.testWeakTableOverlays() }
+
+    public func scrollToBottom() {
+        controller.testScrollToBottom()
+        pump(0.2)
+    }
     public var pageCount: Int { controller.testPageCount }
     public var zoomMode: String { controller.testZoomMode }
     public var magnification: CGFloat { controller.testMagnification }
@@ -178,6 +193,9 @@ public final class EditorWindowHarness {
     public var caretPage: Int { controller.testCaretPage }
     public var visiblePage: Int { controller.testVisiblePage }
     public var thumbnailRenderCount: Int { controller.testThumbnailRenderCount }
+    public var blankThumbnailCount: Int { controller.testBlankThumbnailCount }
+    /// Scrolls the editor by `dy` points without waiting (like one scroll-wheel step).
+    public func scrollBy(_ dy: CGFloat) { controller.testScrollBy(dy) }
     public var thumbnailPageWidth: CGFloat { controller.testThumbnailPageWidth }
     public var thumbnailHasImage: Bool { controller.testThumbnailHasImage }
     public func setSidebarWidth(_ width: CGFloat, pump seconds: TimeInterval = 0) {

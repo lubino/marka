@@ -61,9 +61,29 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
 
     /// Green + on each side of a grip (where the new row / column appears) and a red − beside it.
     private(set) var buttons: [Command: TableCircleButton] = [:]
-    let rowGrip = TableGripView(axis: .row)
-    let columnGrip = TableGripView(axis: .column)
-    private let dropIndicator = NSView()
+    // The editing chrome exists only once a cell of this table was edited (`installChrome`): a long
+    // document has hundreds of tables, and eight hidden controls each were hundreds of idle views.
+    private(set) lazy var rowGrip: TableGripView = {
+        let grip = TableGripView(axis: .row)
+        grip.isHidden = true
+        grip.onDrag = { [weak self] phase, point in self?.dragRow(phase, point) }
+        return grip
+    }()
+    private(set) lazy var columnGrip: TableGripView = {
+        let grip = TableGripView(axis: .column)
+        grip.isHidden = true
+        grip.onDrag = { [weak self] phase, point in self?.dragColumn(phase, point) }
+        return grip
+    }()
+    private lazy var dropIndicator: NSView = {
+        let view = NSView()
+        view.isHidden = true
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        view.layer?.cornerRadius = 1
+        return view
+    }()
+    private var isChromeInstalled = false
     private(set) var isEditingChromeVisible = false
     private var chromeViews: [NSView] {
         [rowGrip, columnGrip, dropIndicator] + Command.allCases.compactMap { buttons[$0] }
@@ -92,6 +112,12 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
         wantsLayer = true
         clipsToBounds = false
         layer?.backgroundColor = NSColor.clear.cgColor
+        rebuild()
+    }
+
+    private func installChrome() {
+        guard !isChromeInstalled else { return }
+        isChromeInstalled = true
         for command in Command.allCases {
             let kind: TableCircleButton.Kind = (command == .deleteRow || command == .deleteColumn) ? .remove : .add
             let button = TableCircleButton(kind: kind, title: command.title)
@@ -99,16 +125,10 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
             button.action = #selector(circleTapped(_:))
             buttons[command] = button
         }
-        rowGrip.onDrag = { [weak self] phase, point in self?.dragRow(phase, point) }
-        columnGrip.onDrag = { [weak self] phase, point in self?.dragColumn(phase, point) }
-        dropIndicator.wantsLayer = true
-        dropIndicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-        dropIndicator.layer?.cornerRadius = 1
         for view in chromeViews {
             view.isHidden = true
             addSubview(view)
         }
-        rebuild()
     }
 
     required init?(coder: NSCoder) {
@@ -238,7 +258,7 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
         }
         while slices.count < pageSlices.count {
             let slice = TableSliceView(parent: self)
-            addSubview(slice, positioned: .below, relativeTo: rowGrip)
+            addSubview(slice, positioned: .below, relativeTo: isChromeInstalled ? rowGrip : nil)
             slices.append(slice)
         }
         let startY = flow?.startY ?? 0
@@ -292,6 +312,7 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
             if visible { layoutEditChrome() }
             return
         }
+        if visible { installChrome() }
         isEditingChromeVisible = visible
         for view in chromeViews { view.isHidden = !visible }
         dropIndicator.isHidden = true
@@ -603,7 +624,7 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
     /// the grid starts at the content's left edge (no row-number gutter).
     var hasOnlyGitHubGrid: Bool {
         // The edit bar and grips appear only while a cell is being edited; nothing else is drawn.
-        subviews.allSatisfy { $0 is TableSliceView || chromeViews.contains($0) } && Self.rowBar == 0 && Self.headerBar == 0
+        subviews.allSatisfy { $0 is TableSliceView || (isChromeInstalled && chromeViews.contains($0)) } && Self.rowBar == 0 && Self.headerBar == 0
     }
 
     func coversHiddenSource() -> Bool {
@@ -611,6 +632,32 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
     }
 
     var sliceCount: Int { slices.count }
+    /// Page slices that currently hold real cell fields (tests).
+    var liveSliceCount: Int { slices.filter(\.hasFields).count }
+
+    /// Cells are `NSTextField`s - each with its own layer, constraints and observers. A long
+    /// document has thousands of them, so only slices near the visible area (`area`, in this
+    /// view's coordinates) keep fields; the others draw their text (`TableSliceView.draw`), which
+    /// thumbnails use too. A slice with the focused cell always keeps its fields.
+    func setLiveArea(_ area: CGRect) {
+        var changed = false
+        for slice in slices {
+            // Near the view slices have fields, far ones are not drawn: the text cache only serves
+            // the scroll in between (`TableSliceView.drawCellText`).
+            slice.dropCellTextCache()
+            let live = slice.frame.intersects(area) || slice.holdsResponder
+            if slice.liveFields != live {
+                slice.liveFields = live
+                changed = true
+            }
+        }
+        if changed {
+            for slice in slices {
+                slice.rebuildFieldsIfNeeded()
+                slice.layoutFields()
+            }
+        }
+    }
     var continuationRepeatsHeader: Bool {
         slices.dropFirst().allSatisfy(\.spec.isContinuation)
     }
@@ -807,6 +854,13 @@ private final class TableSliceView: NSView {
     var columnWidths: [CGFloat] = []
     private var fields: [NSTextField] = []
     private var fieldKey = ""
+    /// Whether this slice keeps real cell fields (near the visible area); see `PagesTableView.setLiveArea`.
+    var liveFields = false
+    var hasFields: Bool { !fields.isEmpty }
+    var holdsResponder: Bool {
+        guard let view = window?.firstResponder as? NSView else { return false }
+        return view.isDescendant(of: self)
+    }
     private var darkPaper = false
     private var block: TableMutator.Block?
     var fillsPaper: Bool { true }
@@ -845,8 +899,14 @@ private final class TableSliceView: NSView {
         }
     }
 
+    /// The cell's field, created on demand when this slice shows `row` (focus, clicks, commits).
     func field(row: Int, column: Int) -> NSTextField? {
-        fields.first { $0.tag == row * 1000 + column }
+        if fields.isEmpty, spec.rows.contains(where: { $0.storageRow == row && !$0.isRepeatedHeader }) {
+            liveFields = true
+            rebuildFieldsIfNeeded()
+            layoutFields()
+        }
+        return fields.first { $0.tag == row * 1000 + column }
     }
 
     @discardableResult
@@ -858,18 +918,17 @@ private final class TableSliceView: NSView {
 
     func rebuildFieldsIfNeeded() {
         guard let parent, let block else { return }
+        guard liveFields || holdsResponder else {
+            if !fields.isEmpty { removeFields() }
+            return
+        }
         let cells = block.rows.map { $0.joined(separator: "\u{1f}") }.joined(separator: "\u{1e}")
         let key = "\(block.range.location)-\(block.rows.count)-\(block.columnCount)-\(spec.page)-\(spec.rows.count)-\(cells)"
         if key == fieldKey { return }
-        fieldKey = key
         // Old fields belong to the previous table shape: never let them commit their text into the
         // new one (that wrote stale values into moved/inserted rows and columns).
-        for field in fields {
-            field.delegate = nil
-            field.abortEditing()
-            field.removeFromSuperview()
-        }
-        fields = []
+        removeFields()
+        fieldKey = key
         let cols = max(1, block.columnCount)
         for row in spec.rows where !row.isRepeatedHeader {
             let display = row.storageRow == 0 ? 0 : row.storageRow - 1
@@ -904,8 +963,8 @@ private final class TableSliceView: NSView {
                 }
                 field.onImageClick = { [weak parent] cell, index in parent?.cellImageClicked(cell, index: index) }
                 field.allowsEditingTextAttributes = true   // the field editor shows the styled source
-                field.styleEditor = { CellMarkdown.styleSource($0, font: cellFont, color: ink, darkPaper: dark, base: base,
-                                                                         maxPictureWidth: parent.pictureMaxWidth(column)) }
+                field.styleEditor = { [weak parent] in CellMarkdown.styleSource($0, font: cellFont, color: ink, darkPaper: dark, base: base,
+                                                                         maxPictureWidth: parent?.pictureMaxWidth(column) ?? 200) }
                 field.baseTypingAttributes = [.font: cellFont, .foregroundColor: ink]
                 field.onFocus = { [weak parent] cell in parent?.cellDidFocus(cell) }
                 field.raw = value.trimmingCharacters(in: .whitespaces)
@@ -914,6 +973,17 @@ private final class TableSliceView: NSView {
                 fields.append(field)
             }
         }
+    }
+
+    private func removeFields() {
+        for field in fields {
+            field.delegate = nil
+            field.abortEditing()
+            field.removeFromSuperview()
+        }
+        fields = []
+        fieldKey = ""
+        needsDisplay = true   // the slice draws the text itself now
     }
 
     func layoutFields() {
@@ -949,6 +1019,58 @@ private final class TableSliceView: NSView {
         guard let block else { return }
         drawGrid(block: block)
         drawRepeatedHeaderText(block: block)
+        if fields.isEmpty {
+            drawCellText(block: block)
+        }
+    }
+
+    /// Styled cell text drawn by `drawCellText`, per `row * 1000 + column`: parsing each cell's
+    /// Markdown on every draw cost frames while scrolling. Rebuilt when the table, its column
+    /// widths or the paper change.
+    private var cellTextCache: [Int: NSAttributedString] = [:]
+    private var cellTextCacheKey: (block: TableMutator.Block, widths: [CGFloat], dark: Bool)?
+
+    func dropCellTextCache() {
+        cellTextCache = [:]
+        cellTextCacheKey = nil
+    }
+
+    /// Cell text of a slice without fields (off screen, thumbnails) - where the fields show it.
+    private func drawCellText(block: TableMutator.Block) {
+        let cacheValid = cellTextCacheKey.map { $0.block == block && $0.widths == columnWidths && $0.dark == darkPaper } ?? false
+        if !cacheValid {
+            cellTextCache = [:]
+            cellTextCacheKey = (block, columnWidths, darkPaper)
+        }
+        for row in spec.rows where !row.isRepeatedHeader {
+            let font: NSFont = row.storageRow == 0
+                ? .systemFont(ofSize: 12, weight: .semibold)
+                : .systemFont(ofSize: 12, weight: .regular)
+            var x: CGFloat = 0
+            for c in 0..<max(1, block.columnCount) {
+                let w = c < columnWidths.count ? columnWidths[c] : PagesTableView.minColumn
+                defer { x += w }
+                let cacheKey = row.storageRow * 1000 + c
+                let text: NSAttributedString
+                if let cached = cellTextCache[cacheKey] {
+                    text = cached
+                } else {
+                    let raw = row.storageRow < block.rows.count && c < block.rows[row.storageRow].count
+                        ? block.rows[row.storageRow][c].trimmingCharacters(in: .whitespaces)
+                        : ""
+                    text = raw.isEmpty ? NSAttributedString() : Self.aligned(
+                        CellMarkdown.attributed(raw, font: font, color: Theme.bodyColor(darkPaper: darkPaper), darkPaper: darkPaper,
+                                                base: parent?.documentDirectory, maxPictureWidth: parent?.pictureMaxWidth(c) ?? 200),
+                        c < block.alignments.count ? block.alignments[c] : .none)
+                    cellTextCache[cacheKey] = text
+                }
+                guard text.length > 0 else { continue }
+                text.draw(
+                    with: CGRect(x: x + PagesTableView.cellPadX, y: row.y - spec.y + 6, width: max(8, w - PagesTableView.cellPadX * 2), height: max(16, row.height - 12)),
+                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+                )
+            }
+        }
     }
 
     /// GitHub: even data rows striped, 1 px border around every cell.

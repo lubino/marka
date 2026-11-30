@@ -10,6 +10,17 @@ final class PagedEditorView: NSView {
     var codeHeaderCount: Int { codeHeaders.count }
     var codeBackgroundCount: Int { codeBackgrounds.count }
     var tableOverlayCount: Int { pagesTables.count }
+    /// Table page slices in total / those holding real cell fields (tests).
+    var allTableSliceCount: Int { pagesTables.reduce(0) { $0 + $1.sliceCount } }
+    var headingRuleCountForTests: Int { headingRuleLines().count }
+    var liveTableSliceCount: Int { pagesTables.reduce(0) { $0 + $1.liveSliceCount } }
+    /// Weak references to the current table overlays: they must go away with their tables (tests).
+    func weakTableOverlays() -> [() -> Bool] {
+        return pagesTables.map { table in
+            weak var ref = table
+            return { ref != nil }
+        }
+    }
     var onPagesChanged: ((Int) -> Void)?
     var onEditContextChanged: (() -> Void)?
     var documentDirectory: URL?
@@ -30,8 +41,8 @@ final class PagedEditorView: NSView {
     var imageOptionsPopover: NSPopover?
     private var relayoutQueued = false
     private var isRelayouting = false
-    private var headingRuleSource: String?
-    private var headingRuleRanges: [NSRange] = []
+    private var headingRuleGeneration: UInt64?
+    private var headingRuleLinesCache: [CGRect] = []
     private var tableFocus: (location: Int, row: Int, column: Int)?
     var pendingLinkCardFocus = false
     var isLinkCardVisible: Bool { linkCard.superview != nil }
@@ -71,25 +82,33 @@ final class PagedEditorView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Pages whose paper (plus its shadow) meets `rect` - drawing runs per scroll tile, so it never
+    /// walks every page of a long document.
+    func pageIndexes(intersecting rect: CGRect) -> Range<Int> {
+        guard pageCount > 0 else { return 0..<0 }
+        let stride = geometry.paperSize.height + geometry.interPageGap
+        guard stride > 0 else { return 0..<pageCount }
+        let top = rect.minY - PageGeometry.canvasPadding - 8
+        let bottom = rect.maxY - PageGeometry.canvasPadding + 8
+        let first = max(0, Int(floor(top / stride)))
+        let last = min(pageCount - 1, Int(floor(bottom / stride)))
+        return first <= last ? first..<(last + 1) : 0..<0
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         Theme.canvasColor(darkPaper: darkPaper).setFill()
         dirtyRect.fill()
-        for i in 0..<pageCount {
+        for i in pageIndexes(intersecting: dirtyRect) {
             let paper = PageLayout.paperRect(
                 pageIndex: i,
                 geometry: geometry,
                 paddingX: horizontalPadding,
                 paddingY: PageGeometry.canvasPadding
             )
-            let shadow = NSShadow()
-            shadow.shadowBlurRadius = 5
-            shadow.shadowOffset = NSSize(width: 0, height: isFlipped ? 1 : -1)
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.08)
-            shadow.set()
+            Self.drawPaperShadow(around: paper)
             let path = NSBezierPath(rect: paper)
             Theme.paperColor(darkPaper: darkPaper).setFill()
             path.fill()
-            NSShadow().set()
             NSColor.black.withAlphaComponent(0.04).setStroke()
             path.lineWidth = 1
             path.stroke()
@@ -108,34 +127,34 @@ final class PagedEditorView: NSView {
             }
         }
         if textView.mode == .wysiwyg {
-            drawHeadingRules()
+            drawHeadingRules(in: dirtyRect)
         }
     }
 
-    private func drawHeadingRules() {
-        let origin = textView.frame.origin
-        let padX = horizontalPadding
-        let padY = PageGeometry.canvasPadding
+    /// The soft page shadow as five 1 pt bands of falling opacity, 1 pt lower (like a 5 pt blur at
+    /// 8 %). An `NSShadow` here made Core Animation Gaussian-blur the whole page outline for every
+    /// tile drawn while scrolling - the main cause of dropped frames in long documents.
+    private static let shadowAlphas: [CGFloat] = [0.04, 0.025, 0.014, 0.007, 0.003]
+
+    static func drawPaperShadow(around paper: CGRect) {
+        let base = paper.offsetBy(dx: 0, dy: 1)
+        for (index, alpha) in shadowAlphas.enumerated() {
+            let band = NSBezierPath(rect: base.insetBy(dx: -CGFloat(index + 1), dy: -CGFloat(index + 1)))
+            band.appendRect(base.insetBy(dx: -CGFloat(index), dy: -CGFloat(index)))
+            band.windingRule = .evenOdd
+            NSColor.black.withAlphaComponent(alpha).setFill()
+            band.fill()
+        }
+    }
+
+    private func drawHeadingRules(in dirtyRect: NSRect) {
         Theme.headingRule(darkPaper: darkPaper).setStroke()
-        for range in headingRules() {
-            var rect = rectForUTF16Range(range)
-            rect.origin.x += origin.x
-            rect.origin.y += origin.y
-            let y = rect.maxY + 4
-            let line = CGRect(x: origin.x, y: y, width: geometry.contentSize.width, height: 1)
-            for piece in PageLayout.pageContentPieces(
-                of: line,
-                pageCount: pageCount,
-                geometry: geometry,
-                paddingX: padX,
-                paddingY: padY
-            ) {
-                let path = NSBezierPath()
-                path.move(to: CGPoint(x: piece.minX, y: piece.midY))
-                path.line(to: CGPoint(x: piece.maxX, y: piece.midY))
-                path.lineWidth = 1
-                path.stroke()
-            }
+        for piece in headingRuleLines() where piece.insetBy(dx: 0, dy: -1).intersects(dirtyRect) {
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: piece.minX, y: piece.midY))
+            path.line(to: CGPoint(x: piece.maxX, y: piece.midY))
+            path.lineWidth = 1
+            path.stroke()
         }
     }
 
@@ -160,11 +179,12 @@ final class PagedEditorView: NSView {
     func relayout() {
         if isRelayouting { return }
         isRelayouting = true
-        headingRuleSource = nil
+        headingRuleGeneration = nil
         let padX = horizontalPadding
         let padY = PageGeometry.canvasPadding
         textView.textContainer?.containerSize = CGSize(width: geometry.contentSize.width, height: 10_000_000)
         textView.textContainer?.widthTracksTextView = false
+        (textView.textContainer as? PagedTextContainer)?.pageContentHeight = geometry.contentSize.height
         var pages = max(1, pageCount)
         var spacing = textView.mode == .wysiwyg ? textView.extraBlockSpacing : [:]
         var seen = Set<String>()
@@ -209,6 +229,7 @@ final class PagedEditorView: NSView {
             width: geometry.contentSize.width,
             height: max(geometry.contentSize.height, PageLayout.lastContentBottom(pageCount: pages, geometry: geometry))
         )
+        textView.invalidatePlacementCaches()
         refreshImages()
         refreshCodeChrome()
         refreshTables()
@@ -237,15 +258,33 @@ final class PagedEditorView: NSView {
         return "\(pages)|\(parts.joined(separator: ","))"
     }
 
-    private func headingRules() -> [NSRange] {
-        let source = textView.string
-        if headingRuleSource == source { return headingRuleRanges }
-        headingRuleSource = source
-        headingRuleRanges = MarkdownSyntax.spans(in: source).compactMap { span in
+    /// Canvas rects of the h1 / h2 rules, cached per text generation and layout pass (`relayout`
+    /// clears the key): drawing runs for every scroll tile, so it must not re-parse or measure.
+    private func headingRuleLines() -> [CGRect] {
+        let generation = textView.textGeneration
+        if headingRuleGeneration == generation { return headingRuleLinesCache }
+        let ranges = MarkdownSyntax.spans(in: textView.string).compactMap { span -> NSRange? in
             guard span.role == .content, case .heading(let level) = span.kind, level <= 2 else { return nil }
             return span.range
         }
-        return headingRuleRanges
+        let origin = textView.frame.origin
+        var lines: [CGRect] = []
+        for range in ranges {
+            var rect = rectForUTF16Range(range)
+            rect.origin.x += origin.x
+            rect.origin.y += origin.y
+            let line = CGRect(x: origin.x, y: rect.maxY + 4, width: geometry.contentSize.width, height: 1)
+            lines.append(contentsOf: PageLayout.pageContentPieces(
+                of: line,
+                pageCount: pageCount,
+                geometry: geometry,
+                paddingX: horizontalPadding,
+                paddingY: PageGeometry.canvasPadding
+            ))
+        }
+        headingRuleGeneration = generation
+        headingRuleLinesCache = lines
+        return lines
     }
 
     func ensureLayout() {
@@ -845,6 +884,29 @@ final class PagedEditorView: NSView {
         }
         unused.forEach { $0.removeFromSuperview() }
         pagesTables = next
+        updateLiveTables()
+    }
+
+    private var liveTablesWork: DispatchWorkItem?
+
+    /// While scrolling, creating cell fields for tables that come into view cost a few ms per frame;
+    /// slices without fields draw their own text, so the fields follow once scrolling pauses.
+    func scheduleLiveTablesUpdate() {
+        liveTablesWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateLiveTables() }
+        liveTablesWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// Real cell fields only for tables within a screen of the visible area (`PagesTableView.setLiveArea`).
+    func updateLiveTables() {
+        liveTablesWork?.cancel()
+        liveTablesWork = nil
+        let visible = visibleRect
+        let area = visible.isEmpty ? .zero : visible.insetBy(dx: 0, dy: -max(visible.height, 400))
+        for table in pagesTables {
+            table.setLiveArea(area.isEmpty ? .zero : convert(area, to: table))
+        }
     }
 
     func spacingMatchesForTests(_ a: [Int: CGFloat], _ b: [Int: CGFloat]) -> Bool {
@@ -1036,27 +1098,14 @@ final class PagedEditorView: NSView {
             }
             if textView.mode == .wysiwyg {
                 Theme.headingRule(darkPaper: darkPaper).setStroke()
-                let origin = textView.frame.origin
-                for range in headingRules() {
-                    var rect = rectForUTF16Range(range)
-                    rect.origin.x += origin.x
-                    rect.origin.y += origin.y
-                    let line = CGRect(x: origin.x, y: rect.maxY + 4, width: geometry.contentSize.width, height: 1)
-                    for piece in PageLayout.pageContentPieces(
-                        of: line,
-                        pageCount: pageCount,
-                        geometry: geometry,
-                        paddingX: padX,
-                        paddingY: padY
-                    ) {
-                        let drawn = pageRect(fromCanvas: piece)
-                        guard drawn.intersects(paper) else { continue }
-                        let path = NSBezierPath()
-                        path.move(to: CGPoint(x: drawn.minX, y: drawn.midY))
-                        path.line(to: CGPoint(x: drawn.maxX, y: drawn.midY))
-                        path.lineWidth = 1
-                        path.stroke()
-                    }
+                for piece in headingRuleLines() {
+                    let drawn = pageRect(fromCanvas: piece)
+                    guard drawn.intersects(paper) else { continue }
+                    let path = NSBezierPath()
+                    path.move(to: CGPoint(x: drawn.minX, y: drawn.midY))
+                    path.line(to: CGPoint(x: drawn.maxX, y: drawn.midY))
+                    path.lineWidth = 1
+                    path.stroke()
                 }
             }
         } else if textView.mode == .wysiwyg {

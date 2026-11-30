@@ -4,6 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+source "$ROOT_DIR/scripts/signing.sh"
+SIGN_IDENTITY="$(marka_sign_identity)"
+NOTARIZE=0
+if marka_is_developer_id "$SIGN_IDENTITY" && [[ "${MARKA_NOTARIZE:-1}" != "0" ]]; then
+    NOTARIZE=1
+    # Fail before the (long) universal build when notarization credentials are missing.
+    marka_notary_args >/dev/null
+fi
+export MARKA_SIGN_IDENTITY="$SIGN_IDENTITY"
+
 UNIVERSAL="${UNIVERSAL:-1}" "$ROOT_DIR/scripts/build-app.sh" release
 
 OUT_DIR="$ROOT_DIR/build"
@@ -13,9 +23,6 @@ DMG_PATH="$OUT_DIR/Marka.dmg"
 SUMS_PATH="$OUT_DIR/SHA256SUMS.txt"
 
 rm -f "$ZIP_PATH" "$DMG_PATH" "$SUMS_PATH"
-
-echo "==> Creating archive ${ZIP_PATH}…"
-ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
 echo "==> Creating disk image ${DMG_PATH}…"
 STAGE_DIR="$(mktemp -d)"
@@ -35,6 +42,25 @@ hdiutil create \
     -ov \
     -format UDZO \
     "$DMG_PATH" >/dev/null
+
+if marka_is_developer_id "$SIGN_IDENTITY"; then
+    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
+    codesign --verify --strict "$DMG_PATH"
+fi
+if [[ "$NOTARIZE" == "1" ]]; then
+    # Notarizing the DMG also notarizes the app inside it, so both tickets can be stapled; the
+    # stapled app then goes into the ZIP (Gatekeeper accepts it offline too).
+    marka_notarize "$DMG_PATH"
+    xcrun stapler staple "$DMG_PATH"
+    xcrun stapler staple "$APP_BUNDLE"
+    spctl --assess --type execute --verbose=2 "$APP_BUNDLE"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG_PATH"
+elif marka_is_developer_id "$SIGN_IDENTITY"; then
+    echo "warning: Developer ID signed but NOT notarized (MARKA_NOTARIZE=0) - do not publish this build" >&2
+fi
+
+echo "==> Creating archive ${ZIP_PATH}…"
+ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
 echo "==> Generating SHA-256 checksums…"
 (

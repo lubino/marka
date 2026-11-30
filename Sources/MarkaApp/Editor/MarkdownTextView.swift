@@ -22,6 +22,20 @@ final class MarkdownTextView: NSTextView {
     var mode: EditorMode = .wysiwyg
     var editorSettings = EditorSettings.default
     var extraBlockSpacing: [Int: CGFloat] = [:]
+    /// Changes whenever the characters change (typing, edits, loads; not restyling). A cheap cache
+    /// key - comparing `string` itself is O(n) with Unicode normalization on a bridged NSString,
+    /// which cost 60 % of every scroll frame in a 520 KB document.
+    private(set) var textGeneration: UInt64 = 0
+    /// On-screen placements of drawn extras (inline math, list markers, emoji). Drawing runs for
+    /// every scroll tile and the pointer check on every mouse move; both enumerated the whole
+    /// document. Cleared on any storage edit and after each relayout (`invalidatePlacementCaches`).
+    private var inlinePlacementCache: [(image: NSImage, rect: CGRect)]?
+    private var listPlacementCache: [(image: NSImage, rect: CGRect, marker: NSRange, box: ListMarkerBox)]?
+
+    func invalidatePlacementCaches() {
+        inlinePlacementCache = nil
+        listPlacementCache = nil
+    }
     private var isApplyingStyles = false
     private var styleGeneration: UInt64 = 0
     private var ownedContentStorage: NSTextContentStorage?
@@ -36,7 +50,7 @@ final class MarkdownTextView: NSTextView {
             let storage = NSTextContentStorage()
             let tlm = NSTextLayoutManager()
             storage.addTextLayoutManager(tlm)
-            let container = NSTextContainer(size: CGSize(width: 500, height: 10_000_000))
+            let container = PagedTextContainer(size: CGSize(width: 500, height: 10_000_000))
             tlm.textContainer = container
             self.init(frame: .zero, textContainer: container)
             self.ownedContentStorage = storage
@@ -51,6 +65,8 @@ final class MarkdownTextView: NSTextView {
     }
 
     private func configure() {
+        NotificationCenter.default.addObserver(self, selector: #selector(storageDidProcessEditing(_:)),
+                                               name: NSTextStorage.didProcessEditingNotification, object: nil)
         isEditable = true
         isSelectable = true
         isRichText = true
@@ -250,6 +266,12 @@ final class MarkdownTextView: NSTextView {
         return allowed
     }
 
+    @objc private func storageDidProcessEditing(_ note: Notification) {
+        guard let storage = note.object as? NSTextStorage, storage === textStorage else { return }
+        invalidatePlacementCaches()
+        if storage.editedMask.contains(.editedCharacters) { textGeneration &+= 1 }
+    }
+
     override func didChangeText() {
         super.didChangeText()
         markdownDelegate?.markdownTextViewDidChange(self)
@@ -355,8 +377,14 @@ final class MarkdownTextView: NSTextView {
 
     /// Where each hidden inline `$…$` formula is drawn (sitting on the line's baseline).
     func inlineMathPlacements(origin containerOrigin: CGPoint? = nil) -> [(image: NSImage, rect: CGRect)] {
+        if containerOrigin == nil, let cached = inlinePlacementCache { return cached }
+        let placements = computeInlinePlacements(origin: containerOrigin ?? textContainerOrigin)
+        if containerOrigin == nil { inlinePlacementCache = placements }
+        return placements
+    }
+
+    private func computeInlinePlacements(origin: CGPoint) -> [(image: NSImage, rect: CGRect)] {
         guard let storage = textStorage, storage.length > 0, mode == .wysiwyg else { return [] }
-        let origin = containerOrigin ?? textContainerOrigin
         var placements: [(NSImage, CGRect)] = []
         storage.enumerateAttribute(.markaInlineMath, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard let latex = value as? String, range.length > 0 else { return }
@@ -411,8 +439,14 @@ final class MarkdownTextView: NSTextView {
     /// Bullets, numbers and checkboxes of list items (screen and PDF), with the checkbox range of
     /// tasks so a click can toggle them.
     func listMarkerPlacements(origin containerOrigin: CGPoint? = nil) -> [(image: NSImage, rect: CGRect, marker: NSRange, box: ListMarkerBox)] {
+        if containerOrigin == nil, let cached = listPlacementCache { return cached }
+        let placements = computeListMarkerPlacements(origin: containerOrigin ?? textContainerOrigin)
+        if containerOrigin == nil { listPlacementCache = placements }
+        return placements
+    }
+
+    private func computeListMarkerPlacements(origin: CGPoint) -> [(image: NSImage, rect: CGRect, marker: NSRange, box: ListMarkerBox)] {
         guard let storage = textStorage, storage.length > 0, mode == .wysiwyg else { return [] }
-        let origin = containerOrigin ?? textContainerOrigin
         let font = Theme.bodyFont(editorSettings)
         let ink = Theme.bodyColor(darkPaper: editorSettings.darkPaper)
         let dark = editorSettings.darkPaper
@@ -538,7 +572,8 @@ final class MarkdownTextView: NSTextView {
         if let paged = superview as? PagedEditorView, paged.pageCount > 0 {
             NSGraphicsContext.saveGraphicsState()
             let clip = NSBezierPath()
-            for index in 0..<paged.pageCount {
+            let onCanvas = convert(dirtyRect, to: paged)
+            for index in paged.pageIndexes(intersecting: onCanvas) {
                 var content = paged.paperRect(page: index).insetBy(
                     dx: paged.geometry.margin,
                     dy: paged.geometry.margin

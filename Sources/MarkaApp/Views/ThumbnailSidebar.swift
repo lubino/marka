@@ -186,6 +186,8 @@ final class ThumbnailSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate
     var provider: ((Int, CGSize) -> NSImage?)?
     var onSelectPage: ((Int) -> Void)?
     private(set) var renderCount = 0
+    /// Visible thumbnails that have no bitmap at all (shown as blank paper) - tests.
+    var blankVisibleCount: Int { visibleRows().filter { cache[$0] == nil }.count }
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private var debounce: DispatchWorkItem?
@@ -389,7 +391,23 @@ final class ThumbnailSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate
         return entry.width < target - 0.5 || entry.width > target * 1.6
     }
 
-    private var isResizing: Bool {
+    /// Last time the editor scrolled (`noteEditorScrolled`). A thumbnail takes ~5 ms (up to ~15) on the
+    /// main thread: rendering batches while scrolling dropped frames, and waiting until scrolling
+    /// stopped left new pages blank. So while the editor scrolls, thumbnails are paced - one per
+    /// `scrollRenderInterval`, nearest the current page first - and catch up at full speed after.
+    private var lastEditorScroll: TimeInterval = 0
+    private var lastScrollRender: TimeInterval = 0
+    private static let scrollRenderInterval: TimeInterval = 0.08
+
+    private var isEditorScrolling: Bool {
+        ProcessInfo.processInfo.systemUptime - lastEditorScroll < Self.settleDelay
+    }
+
+    func noteEditorScrolled() {
+        lastEditorScroll = ProcessInfo.processInfo.systemUptime
+    }
+
+    private var shouldDeferRendering: Bool {
         isLiveResizing || ProcessInfo.processInfo.systemUptime - lastWidthChange < Self.settleDelay
     }
 
@@ -412,12 +430,25 @@ final class ThumbnailSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func renderPass() {
-        if isResizing {
+        if shouldDeferRendering {
             scheduleRender(after: Self.settleDelay)
             return
         }
         guard provider != nil, window != nil || superview != nil else { return }
-        let rows = visibleRows().filter(needsRender)
+        let rows = visibleRows().filter(needsRender).sorted { abs($0 - currentPage) < abs($1 - currentPage) }
+        if isEditorScrolling, !rows.isEmpty {
+            let now = ProcessInfo.processInfo.systemUptime
+            let wait = lastScrollRender + Self.scrollRenderInterval - now
+            if wait > 0 {
+                scheduleRender(after: wait)
+                return
+            }
+            lastScrollRender = now
+            render(rows[0])
+            evictFarRows()
+            if rows.count > 1 { scheduleRender(after: Self.scrollRenderInterval) }
+            return
+        }
         let start = ProcessInfo.processInfo.systemUptime
         var rendered = 0
         for row in rows {
@@ -460,7 +491,7 @@ final class ThumbnailSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate
         // Stale or differently sized bitmaps are fine to show; a fresh one follows.
         cell.configure(image: cache[row]?.image, page: row, selected: row == currentPage)
         if needsRender(row) {
-            scheduleRender(after: isResizing ? Self.settleDelay : 0)
+            scheduleRender(after: shouldDeferRendering ? Self.settleDelay : 0)
         }
         return cell
     }

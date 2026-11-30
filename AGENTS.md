@@ -50,9 +50,10 @@ marka/
 │   └── assets/                   # tutorial pictures; icons/ = the app's real icons (IconExport)
 ├── install.sh                    # User installer (release zip or --from-source)
 ├── scripts/
-│   ├── build-app.sh              # swift build + Info.plist + AppIcon + ad-hoc codesign
+│   ├── build-app.sh              # swift build + Info.plist + AppIcon + codesign (Developer ID or ad-hoc)
+│   ├── signing.sh                # identity lookup, hardened-runtime signing, notarytool helpers
 │   ├── install-local.sh          # build + install to /Applications and launch
-│   ├── package-dmg.sh            # Universal DMG + ZIP + SHA256SUMS.txt
+│   ├── package-dmg.sh            # Universal DMG + ZIP + SHA256SUMS.txt (signed + notarized with Developer ID)
 │   ├── publish-release.sh        # Local GitHub Release (DMG/ZIP/checksums)
 │   ├── install-git-hooks.sh      # core.hooksPath → .githooks (tag push publishes)
 │   └── generate-icon.swift       # Vector icon source → AppIcon.iconset, Resources/AppIcon.icon, preview
@@ -164,6 +165,10 @@ marka/
 
 32. **Lists (GitHub look).** `MarkdownSyntax.listItems` gives every item its nesting level (indentation stack), kind and GitHub numbering (from the first item's number, counting up per level; a blank line does not restart an ordered list - CommonMark). WYSIWYG hides the marker (`- `, `1. `, `- [ ] ` and its indentation), indents the line by level with a hanging indent (`Theme.listIndent` / `listMarkerWidth`, width reserved as kern on the marker's last character), and `MarkdownTextView.listMarkerPlacements` draws the marker (bullets as shapes - filled circle, ring, square by level, since "•" and "◦" look alike at text size; numbers in the body font; checkboxes) centred on the x-height, on screen and in PDF. Clicking a checkbox toggles `[ ]` / `[x]` (`MarkdownEditing.toggleTask`, one undo step; pointing hand). This pass runs after the generic marker-hiding pass, which must not get list markers last. Lists inside quotes (`> - item`) are list items too (`quoteDepth`, indented from the quote's text). Done tasks are dimmed. **Editing** (`BlockEditing.swift`): `setList` / `toggleQuote` act on every selected line (indentation and quotes kept, numbers 1, 2, 3 per level, same kind again removes; one line keeps the caret on its letter); Return continues with the same indentation, a ticked task as unticked, a list inside a quote inside the quote; `backspaceStructure` at an item's text start outdents, then turns the item into text, and removes one quote level; the caret never stops inside a hidden prefix (`hiddenLinePrefixes` - list markers and quote markers; moving left from the text jumps to the previous line). Toolbar: a List pull-down (bulleted / numbered / task, icon follows the caret) and a Quote toggle.
 
+33. **Long documents and memory.** The editor's container is `PagedTextContainer`: collapsed tables and image lines reserve their overlay's height as `paragraphSpacing`, so a table longer than a page has a line fragment taller than any page's text area; plain `NSTextContainer` found no gap between page holes for it and dropped it below the last hole, so every `relayout()` pass added pages (a 520 KB document with a 4 500 pt table grew 129 pages per pass to 1 500+ pages, 17 s, 500+ MB). Such fragments only need their top on a page - `PageLayout.flowTableRows` already counts the gaps they cross. Table cells are `NSTextField`s (a layer, constraints and observers each), so `PagedEditorView.updateLiveTables` (after every `refreshTables` and scroll) keeps real fields only in table page slices within a screen of the visible area; other slices draw their cell text in `TableSliceView.draw` (thumbnails too - PDF uses `drawExported`), `field(row:column:)` creates a slice's fields on demand (focus, clicks, commits) and a slice holding the first responder keeps them. A table's editing chrome (grips, round +/− buttons) is created on first edit (`installChrome`). Closures stored on cell fields capture the table **weakly** - a strong `parent` in `styleEditor` kept every replaced table, its slices and all fields alive. UI tests that check deallocation must create and replace the views inside one `autoreleasepool`: the test `main()` runs outside any run-loop pass, so AppKit's autoreleased views would otherwise never be freed. Each tab is its own window, and AppKit / the window server keep its layer backing stores (~50-70 MB per tab at Retina × Auto zoom) while it is hidden; hiding or detaching the editor does not release them (measured), so do not add code for that.
+
+34. **Scrolling stays cheap.** Every `draw(_:)` on the canvas, the text view and table slices runs per scroll tile, so it only touches what the dirty rect needs: `PagedEditorView.pageIndexes(intersecting:)` limits page loops (paper, page clip), heading rules come from `headingRuleLines()` (cached per `MarkdownTextView.textGeneration` and relayout - never compare `textView.string`: a bridged NSString compare with Unicode normalization cost 60 % of each frame in a 520 KB document), on-screen inline math / list marker / emoji placements are cached in `MarkdownTextView` (cleared on any storage edit and in `relayout`), and table slices cache their drawn cell text. **No `NSShadow` (or other blurs) in page drawing**: the paper shadow is `drawPaperShadow` - five 1 pt bands - because a blurred shadow made Core Animation Gaussian-blur the page outline for every tile and was the main cause of dropped frames. Table cell fields wait until scrolling pauses (~150 ms, `scheduleLiveTablesUpdate`; slices draw their text meanwhile). Thumbnails must **not** wait - postponing them left pages reached by scrolling blank in the sidebar - so while the editor scrolls (`ThumbnailSidebar.noteEditorScrolled`) they are paced instead: one per 80 ms (a thumbnail takes ~5 ms, up to ~15), nearest the current page first, then full speed once scrolling stops. Measured with real scroll-wheel events on the 148-page document: 76-96 hitches in 8 s before, 1-3 after, at the same memory.
+
 ---
 
 ## Build, test, release
@@ -175,7 +180,7 @@ swift run MarkaTests
 # Off-screen AppKit UI tests (sidebar, code chrome, tables, links)
 swift run MarkaUITests
 
-# Ad-hoc signed app → build/Marka.app
+# Signed app → build/Marka.app (Developer ID when its certificate is in the keychain, else ad-hoc)
 ./scripts/build-app.sh
 
 # Install that build into /Applications and launch it
@@ -188,6 +193,8 @@ swift run MarkaUITests
 ./scripts/publish-release.sh --tag vX.Y.Z
 ./scripts/install-git-hooks.sh   # once per clone: tag push publishes in the background
 ```
+
+**Code signing and notarization.** Releases are signed with the **Developer ID Application** certificate of **ImplCode.com s.r.o.** (Apple Developer Program, organization membership) and notarized by Apple, so Gatekeeper opens downloads without warnings. `scripts/signing.sh` holds the rules: `build-app.sh` signs with that identity (hardened runtime, secure timestamp, no entitlements - git and shell runs are plain child processes) whenever it is in the keychain, else ad-hoc; `MARKA_SIGN_IDENTITY` overrides (`-` forces ad-hoc). `package-dmg.sh` then signs the DMG, notarizes it with `notarytool` (which covers the app inside), staples DMG and app, checks both with `spctl`, and only then zips the stapled app. Credentials: a notarytool keychain profile (`xcrun notarytool store-credentials marka-notary --apple-id … --team-id …`, name via `MARKA_NOTARY_PROFILE`) or an App Store Connect API key (`MARKA_NOTARY_KEY` = .p8 path, `MARKA_NOTARY_KEY_ID`, `MARKA_NOTARY_ISSUER`). With a Developer ID but no credentials packaging stops before the build; `MARKA_NOTARIZE=0` makes a local test package that must not be published. `release.yml` does the same from the repository secrets `MARKA_DEVELOPER_ID_P12` (base64 .p12), `MARKA_DEVELOPER_ID_P12_PASSWORD`, `MARKA_NOTARY_KEY_P8` (base64), `MARKA_NOTARY_KEY_ID`, `MARKA_NOTARY_ISSUER`, and stays ad-hoc without them. Release notes (`publish-release.sh`, `release.yml`) mention Gatekeeper only when the packaged app is not notarized. Once the first notarized release is out, remove the ad-hoc / `xattr` instructions from README.md (*Install*) and update the website (Gatekeeper callout and FAQ - see *Website*). Never commit certificates, .p12 / .p8 files or passwords.
 
 SwiftPM's default build backend stamps the binary with `sdk 14.0` (the deployment target), which makes macOS 26+ run Marka in the pre-Liquid Glass compatibility look. `scripts/build-app.sh` re-stamps `LC_BUILD_VERSION` with the real SDK via `vtool` and fails if that did not work. Check with `xcrun vtool -show-build build/Marka.app/Contents/MacOS/Marka`. Note: `swift run MarkaUITests` binaries keep the 14.0 stamp, so UI tests exercise the compatibility appearance.
 
@@ -220,6 +227,12 @@ This is separate from GitHub Release. Push/tag only when the user says **push**.
 
 ---
 
+## Website (https://marka.md)
+
+The website https://marka.md must always describe the current app: every user-visible change and every release also updates and publishes the website. When `../AGENTS.md` exists (the maintainer's private workspace guide, not part of this repository), **follow its "Marka website (marka.md)" instructions** as part of every change and release - where the site lives, what to update and how to publish it are described only there.
+
+---
+
 ## Maintainer push protocol
 
 When the user says **push**:
@@ -228,3 +241,4 @@ When the user says **push**:
 2. Patch-bump `VERSION` (MAJOR.MINOR.PATCH).
 3. Stage intended files, commit in English (what + why), `git push origin main`.
 4. Tag SemVer (`git tag vX.Y.Z && git push origin vX.Y.Z`). The `.githooks/pre-push` hook then runs `scripts/publish-release.sh` so GitHub gets `Marka.dmg`, `Marka-macos.zip`, and `SHA256SUMS.txt` even when `release.yml` fails. If the hook is not installed, run `./scripts/install-git-hooks.sh` once, or `./scripts/publish-release.sh --tag vX.Y.Z` after the tag push.
+5. **Update and publish the website** for this release, following the "Marka website (marka.md)" instructions in `../AGENTS.md` (see *Website* above). The release is not done until this step is.

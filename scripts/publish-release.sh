@@ -146,6 +146,13 @@ TOKEN="$(github_token)"
 AUTH_HEADER="Authorization: Bearer ${TOKEN}"
 ACCEPT_HEADER="Accept: application/vnd.github+json"
 
+# Gatekeeper note: notarized Developer ID builds open normally; ad-hoc builds need Open Anyway.
+if spctl --assess --type execute --verbose=2 "$PACKAGE_ROOT/build/Marka.app" 2>&1 | grep -q "source=Notarized Developer ID"; then
+    SIGNING_NOTE="Signed with the ImplCode.com s.r.o. Developer ID and notarized by Apple, so macOS opens it without warnings."
+else
+    SIGNING_NOTE="Builds are ad-hoc signed. If macOS Gatekeeper blocks a browser-downloaded copy, run \`xattr -cr /Applications/Marka.app\` or click **Open Anyway** in **System Settings → Privacy & Security**."
+fi
+
 NOTES="$(cat <<EOF
 ### Quick install
 \`\`\`bash
@@ -155,7 +162,7 @@ curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | bash
 ### Direct DMG download
 Download **\`Marka.dmg\`**, open it, and drag **\`Marka.app\`** into **Applications**.
 
-Builds are ad-hoc signed. If macOS Gatekeeper blocks a browser-downloaded copy, run \`xattr -cr /Applications/Marka.app\` or click **Open Anyway** in **System Settings → Privacy & Security**.
+${SIGNING_NOTE}
 EOF
 )"
 

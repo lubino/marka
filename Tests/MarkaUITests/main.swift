@@ -1708,6 +1708,60 @@ enum MarkaUITests {
             }
         }
 
+        // Long documents: tables taller than a page, many tables, overlays freed (memory).
+        do {
+            let memory = EditorWindowHarness()
+            let longTable = "| Key | Value |\n|---|---|\n" + (1...120).map { "| k\($0) | v\($0) |\n" }.joined()
+            memory.loadMarkdown("# Tall\n\n" + longTable + "\nAfter the table.\n")
+            memory.pump(0.5)
+            // 120 rows of ~30 pt need about 5 pages. Before PagedTextContainer the table's reserved
+            // height fit between no two page holes and every relayout pass added pages behind it.
+            expect(memory.pageCount >= 3 && memory.pageCount <= 8,
+                   "a table longer than a page flows over a few pages, got \(memory.pageCount)")
+            let small = (1...40).map { "## Part \($0)\n\n| A | B |\n|---|---|\n| a\($0) | b\($0) |\n| c | d |\n\n" + String(repeating: "Some text. ", count: 80) + "\n" }.joined(separator: "\n")
+            var alive: [() -> Bool] = []
+            autoreleasepool {
+                memory.loadMarkdown(small)
+                memory.pump(0.5)
+                expect(memory.tableOverlayCount == 40, "40 table overlays, got \(memory.tableOverlayCount)")
+                expect(memory.liveTableSliceCount > 0 && memory.liveTableSliceCount < memory.allTableSliceCount / 2,
+                       "only tables near the visible area keep cell fields, got \(memory.liveTableSliceCount) of \(memory.allTableSliceCount)")
+                memory.scrollToBottom()
+                expect(memory.liveTableSliceCount > 0, "scrolling makes the tables there live, got \(memory.liveTableSliceCount)")
+                alive = memory.weakTableOverlays()
+                memory.loadMarkdown("# Gone\n\nNo tables.\n")
+            }
+            memory.pump(0.3)
+            expect(alive.count == 40 && alive.allSatisfy { !$0() },
+                   "removed tables free their overlays (no retain cycle), alive \(alive.filter { $0() }.count) of \(alive.count)")
+            // Scrolling: drawing touches only the pages in the dirty rect, and the cached heading
+            // rules follow edits (the cache key is the text generation, not a string compare).
+            memory.loadMarkdown((1...12).map { "# Heading \($0)\n\n" + String(repeating: "Body text. ", count: 300) }.joined(separator: "\n\n"))
+            memory.pump(0.3)
+            let drawn = memory.pagesDrawn(forPage: 3)
+            expect(drawn.contains(3) && drawn.count <= 3, "a tile on page 4 draws only the pages around it, got \(drawn)")
+            let rules = memory.headingRuleCount
+            expect(rules >= 12, "every h1 gets its rule, got \(rules)")
+            memory.select(NSRange(location: 0, length: 0))
+            memory.typeAtCaret("## New\n\n")
+            memory.pump(0.3)
+            expect(memory.headingRuleCount > rules, "a typed heading gets its rule right away, \(rules) → \(memory.headingRuleCount)")
+            // Thumbnails keep up while the editor scrolls (paced, not postponed until it stops):
+            // pages reached by scrolling must not stay blank in the sidebar.
+            memory.loadMarkdown((1...40).map { "## Part \($0)\n\n" + String(repeating: "Body text. ", count: 250) }.joined(separator: "\n\n"))
+            memory.pump(1.0)
+            let rendersBefore = memory.thumbnailRenderCount
+            for _ in 0..<60 {
+                memory.scrollBy(150)
+                memory.pump(1.0 / 60)
+            }
+            expect(memory.thumbnailRenderCount > rendersBefore, "thumbnails render while scrolling, \(rendersBefore) → \(memory.thumbnailRenderCount)")
+            expect(memory.blankThumbnailCount <= 2, "at most a couple of blank thumbnails right after a scroll, got \(memory.blankThumbnailCount)")
+            memory.pump(1.0)
+            expect(memory.blankThumbnailCount == 0, "every visible thumbnail is drawn once scrolling stops, got \(memory.blankThumbnailCount)")
+            memory.close()
+        }
+
         if failed > 0 {
             fputs("\(failed) UI test(s) failed.\n", stderr)
             exit(1)

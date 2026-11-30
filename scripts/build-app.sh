@@ -189,9 +189,11 @@ ${ICON_NAME_PLIST}
 </plist>
 PLIST
 
-echo "==> Ad-hoc signing ${APP_BUNDLE}…"
-codesign --force --deep --sign - "$APP_BUNDLE"
-codesign --verify --deep --strict "$APP_BUNDLE"
+# Developer ID (ImplCode.com s.r.o.) with hardened runtime when its certificate is in the keychain,
+# else ad-hoc. See scripts/signing.sh for the identity rules and overrides.
+source "$ROOT_DIR/scripts/signing.sh"
+SIGN_IDENTITY="$(marka_sign_identity)"
+marka_sign_app "$APP_BUNDLE" "$SIGN_IDENTITY"
 
 echo "==> Built: ${APP_BUNDLE}"
 echo "==> Size: $(du -sh "$APP_BUNDLE" | awk '{print $1}')"

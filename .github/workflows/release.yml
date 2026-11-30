@@ -39,11 +39,59 @@ jobs:
         run: swift run MarkaUITests
         continue-on-error: true
 
+      # Developer ID signing + notarization (ImplCode.com s.r.o.) when the repository has the
+      # secrets; without them the build stays ad-hoc signed, as before.
+      #   MARKA_DEVELOPER_ID_P12          base64 of the exported "Developer ID Application" .p12
+      #   MARKA_DEVELOPER_ID_P12_PASSWORD its export password
+      #   MARKA_NOTARY_KEY_P8             base64 of the App Store Connect API key (AuthKey_XXXX.p8)
+      #   MARKA_NOTARY_KEY_ID / MARKA_NOTARY_ISSUER
+      - name: Import Developer ID certificate
+        env:
+          P12: ${{ secrets.MARKA_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.MARKA_DEVELOPER_ID_P12_PASSWORD }}
+          KEY_P8: ${{ secrets.MARKA_NOTARY_KEY_P8 }}
+          KEY_ID: ${{ secrets.MARKA_NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.MARKA_NOTARY_ISSUER }}
+        run: |
+          if [[ -z "$P12" ]]; then
+            echo "No Developer ID secrets: ad-hoc signed build."
+            echo "MARKA_SIGN_IDENTITY=-" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/marka-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/developer-id.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          echo "$KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          {
+            echo "MARKA_NOTARY_KEY=$RUNNER_TEMP/AuthKey.p8"
+            echo "MARKA_NOTARY_KEY_ID=$KEY_ID"
+            echo "MARKA_NOTARY_ISSUER=$ISSUER"
+          } >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
       - name: Package Universal Marka.dmg & Marka-macos.zip
         run: |
           RAW_TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
           CLEAN_VERSION="${RAW_TAG#v}"
           VERSION="$CLEAN_VERSION" UNIVERSAL=1 ./scripts/package-dmg.sh
+          if spctl --assess --type execute --verbose=2 build/Marka.app 2>&1 | grep -q "source=Notarized Developer ID"; then
+            echo "SIGNING_NOTE=Signed with the ImplCode.com s.r.o. Developer ID and notarized by Apple, so macOS opens it without warnings." >> "$GITHUB_ENV"
+          else
+            echo "SIGNING_NOTE=Builds are ad-hoc signed. If macOS Gatekeeper blocks a browser-downloaded copy, run \`xattr -cr /Applications/Marka.app\` or click **Open Anyway** in **System Settings → Privacy & Security**." >> "$GITHUB_ENV"
+          fi
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/marka-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -63,4 +111,4 @@ jobs:
             ### Direct DMG download
             Download **`Marka.dmg`**, open it, and drag **`Marka.app`** into **Applications**.
 
-            Builds are ad-hoc signed. If macOS Gatekeeper blocks a browser-downloaded copy, run `xattr -cr /Applications/Marka.app` or click **Open Anyway** in **System Settings → Privacy & Security**.
+            ${{ env.SIGNING_NOTE }}

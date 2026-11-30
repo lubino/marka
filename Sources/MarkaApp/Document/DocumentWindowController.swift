@@ -969,6 +969,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, Mar
     var testCodeBackgroundCount: Int { canvas.codeBackgroundCount }
     var testCodeBackgroundsStayOnPages: Bool { canvas.codeBackgroundsStayOnPages() }
     var testTableOverlayCount: Int { canvas.tableOverlayCount }
+    var testAllTableSliceCount: Int { canvas.allTableSliceCount }
+    var testHeadingRuleCount: Int { canvas.headingRuleCountForTests }
+    func testPagesDrawn(forPage page: Int) -> [Int] { Array(canvas.pageIndexes(intersecting: canvas.paperRect(page: page).insetBy(dx: 0, dy: 20))) }
+    var testLiveTableSliceCount: Int { canvas.liveTableSliceCount }
+    func testWeakTableOverlays() -> [() -> Bool] { canvas.weakTableOverlays() }
+    func testScrollToBottom() {
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: max(0, canvas.frame.height - scroll.contentView.bounds.height)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
     var testPageCount: Int { canvas.pageCount }
     var testZoomMode: String { SettingsStore.shared.current.zoomMode }
     var testMagnification: CGFloat { scroll.magnification }
@@ -1125,6 +1134,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, Mar
     var testCaretPage: Int { canvas.pageIndex(forCharacterAt: textView.selectedRange().location) + 1 }
     var testVisiblePage: Int { canvas.visiblePageIndex(in: scroll.contentView.bounds) + 1 }
     var testThumbnailRenderCount: Int { sidebar.renderCount }
+    var testBlankThumbnailCount: Int { sidebar.blankVisibleCount }
+    func testScrollBy(_ dy: CGFloat) {
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: max(0, clip.bounds.minY + dy)))
+        scroll.reflectScrolledClipView(clip)
+    }
     func testSetSidebarWidth(_ width: CGFloat) {
         splitController.splitView.setPosition(width, ofDividerAt: 0)
         splitController.splitView.layoutSubtreeIfNeeded()
@@ -1453,6 +1468,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, Mar
     }
 
     @objc private func scrollChanged() {
+        canvas.scheduleLiveTablesUpdate()
+        sidebar.noteEditorScrolled()
         refreshStatus()
         sidebar.showCurrentPage(canvas.visiblePageIndex(in: scroll.contentView.bounds))
     }
