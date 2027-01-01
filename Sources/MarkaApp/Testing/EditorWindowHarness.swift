@@ -451,25 +451,23 @@ public final class EditorWindowHarness {
         NSClassFromString("MarkdownDocument") != nil
     }
 
-    /// Is a text view still alive right after its window is gone (AppKit's queued work needs it),
-    /// and freed once the run loop has run?
-    public static func textViewLifetimeAfterClosing() -> (keptForQueuedWork: Bool, freedLater: Bool) {
+    /// The editor's text container class, and whether the view and its text storage are both freed.
+    public static func textViewOwnership() -> (pagedContainer: Bool, viewFreed: Bool, storageFreed: Bool) {
         weak var view: MarkdownTextView?
+        weak var storage: NSTextStorage?
+        var paged = false
         autoreleasepool {
-            let window = NSWindow(contentRect: NSRect(x: -4800, y: -4800, width: 300, height: 200),
-                                  styleMask: [.titled], backing: .buffered, defer: true)
-            window.isReleasedWhenClosed = false
-            let text = MarkdownTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200), textContainer: nil)
+            let text = MarkdownTextView()
+            text.string = "Text"
             view = text
-            window.contentView?.addSubview(text)
-            text.removeFromSuperview()
+            storage = text.textStorage
+            paged = text.textContainer is PagedTextContainer && text.layoutManager?.textContainers.count == 1
         }
-        let kept = view != nil
         let end = Date().addingTimeInterval(3)
-        while view != nil, Date() < end {
+        while view != nil || storage != nil, Date() < end {
             autoreleasepool { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
         }
-        return (kept, view == nil)
+        return (paged, view == nil, storage == nil)
     }
 
     public static func openMarkdownFile(at url: URL, typeName: String) throws -> String {

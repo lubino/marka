@@ -17,7 +17,7 @@ protocol MarkdownTextViewDelegate: AnyObject {
     func markdownTextView(_ view: MarkdownTextView, openAnchor anchor: String)
 }
 
-final class MarkdownTextView: DetachSafeTextView {
+final class MarkdownTextView: NSTextView {
     weak var markdownDelegate: MarkdownTextViewDelegate?
     var mode: EditorMode = .wysiwyg
     var editorSettings = EditorSettings.default
@@ -38,30 +38,35 @@ final class MarkdownTextView: DetachSafeTextView {
     }
     private var isApplyingStyles = false
     private var styleGeneration: UInt64 = 0
-    private var ownedContentStorage: NSTextContentStorage?
 
     override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
         super.init(frame: frameRect, textContainer: container)
+    }
+
+    /// AppKit builds the text system here (through `init(frame:textContainer:)`) and owns it.
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
         configure()
     }
 
-    convenience init(usingTextLayoutManager flag: Bool = true) {
-        if flag {
-            let storage = NSTextContentStorage()
-            let tlm = NSTextLayoutManager()
-            storage.addTextLayoutManager(tlm)
-            let container = PagedTextContainer(size: CGSize(width: 500, height: 10_000_000))
-            tlm.textContainer = container
-            self.init(frame: .zero, textContainer: container)
-            self.ownedContentStorage = storage
-        } else {
-            self.init(frame: .zero, textContainer: nil)
-        }
+    /// The editor's text view. AppKit owns the whole text system: Marka used to keep its own content
+    /// storage, which was freed after the view and then called back into it. On macOS 26 that queued
+    /// a drag type update for the freed view, and closing a document window crashed (issue #2).
+    convenience init() {
+        self.init(frame: .zero)
+        replaceTextContainer(PagedTextContainer(size: CGSize(width: 500, height: 10_000_000)))
+        configureContainer()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         configure()
+    }
+
+    private func configureContainer() {
+        textContainer?.lineFragmentPadding = 0
+        textContainer?.widthTracksTextView = false
+        textContainer?.heightTracksTextView = false
     }
 
     private func configure() {
@@ -97,9 +102,7 @@ final class MarkdownTextView: DetachSafeTextView {
         insertionPointColor = NSColor.controlAccentColor
         usesAdaptiveColorMappingForDarkAppearance = false
         layoutManager?.allowsNonContiguousLayout = true
-        textContainer?.lineFragmentPadding = 0
-        textContainer?.widthTracksTextView = false
-        textContainer?.heightTracksTextView = false
+        configureContainer()
         if let storage = textStorage {
             storage.delegate = self
         }
