@@ -23,6 +23,10 @@ enum MarkaUITests {
         func expect(_ condition: Bool, _ message: String) {
             if !condition {
                 fputs("FAIL: \(message)\n", stderr)
+                // On GitHub, show the failure on the run's page (readable without opening the log).
+                if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil {
+                    fputs("::error title=UI test::\(message.replacingOccurrences(of: "\n", with: "%0A"))\n", stderr)
+                }
                 failed += 1
             }
         }
