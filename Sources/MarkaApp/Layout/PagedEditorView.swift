@@ -523,6 +523,7 @@ final class PagedEditorView: NSView {
             for (index, piece) in slices.enumerated() {
                 let background = CodeBlockBackgroundView(frame: piece)
                 background.darkPaper = darkPaper
+                background.fontSize = textView.editorSettings.fontSize
                 background.shapeRect = rect.offsetBy(dx: -piece.minX, dy: -piece.minY)
                 background.language = index == 0 ? language : nil
                 addSubview(background, positioned: .below, relativeTo: textView)
@@ -825,7 +826,7 @@ final class PagedEditorView: NSView {
                 storageRows: PagesTableView.storageRows(for: block),
                 rowHeight: PagesTableView.rowHeight,
                 rowHeights: PagesTableView.layoutMetrics(block: block, maxWidth: max(40, geometry.contentSize.width - PagesTableView.rowBar),
-                                                         base: documentDirectory).rowHeights,
+                                                         base: documentDirectory, fontSize: textView.editorSettings.fontSize).rowHeights,
                 topPad: PagesTableView.topPad,
                 bottomPad: PagesTableView.bottomPad,
                 geometry: geometry
@@ -861,6 +862,7 @@ final class PagedEditorView: NSView {
                     table.update(block: block, darkPaper: darkPaper, focus: (focus.row, focus.column))
                 }
             }
+            table.fontSize = textView.editorSettings.fontSize
             _ = table.preferredSize(fitting: width)
             let startY = caretY(at: loc)
             let flow = PageLayout.flowTableRows(
@@ -1086,11 +1088,13 @@ final class PagedEditorView: NSView {
                     Theme.drawCodeBlockFill(in: pageRect(fromCanvas: rect), darkPaper: darkPaper)
                     NSGraphicsContext.restoreGraphicsState()
                     if index == 0, let language = block.language, !language.isEmpty {
+                        // Same place, font and colour as `CodeBlockBackgroundView` on screen.
+                        let shape = pageRect(fromCanvas: rect)
                         (language as NSString).draw(
-                            at: CGPoint(x: drawn.minX + 14, y: drawn.minY + 6),
+                            at: CGPoint(x: shape.minX + 12, y: shape.minY + 8),
                             withAttributes: [
-                                .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
-                                .foregroundColor: NSColor.secondaryLabelColor
+                                .font: Theme.codeLabelFont(bodySize: textView.editorSettings.fontSize),
+                                .foregroundColor: Theme.paperSecondaryText(darkPaper: darkPaper)
                             ]
                         )
                     }

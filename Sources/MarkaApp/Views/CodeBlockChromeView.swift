@@ -7,6 +7,8 @@ final class CodeBlockBackgroundView: NSView {
     var darkPaper = false
     var shapeRect: CGRect = .zero
     var language: String?
+    /// The document's body size: the language label follows the code text's size.
+    var fontSize: CGFloat = EditorSettings.default.fontSize
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
@@ -29,7 +31,7 @@ final class CodeBlockBackgroundView: NSView {
             label.draw(
                 at: CGPoint(x: shape.minX + 12, y: shape.minY + 8),
                 withAttributes: [
-                    .font: Theme.codeLabelFont,
+                    .font: Theme.codeLabelFont(bodySize: fontSize),
                     .foregroundColor: Theme.paperSecondaryText(darkPaper: darkPaper)
                 ]
             )

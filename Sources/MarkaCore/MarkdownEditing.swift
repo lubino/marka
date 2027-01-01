@@ -274,6 +274,14 @@ public enum MarkdownEditing {
         return trimmed.allSatisfy { $0 == "=" || $0 == "-" }
     }
 
+    /// True when the line is the underline of a setext heading, not a standalone `---` rule or text.
+    static func isParsedSetextUnderline(_ source: String, _ lineRange: NSRange) -> Bool {
+        MarkdownSyntax.spans(in: source).contains { span in
+            guard span.role == .marker, case .heading(let level) = span.kind, level <= 2 else { return false }
+            return span.range.location == lineRange.location && span.group.location < lineRange.location
+        }
+    }
+
     /// Caret on a setext underline or the blank line under an h1/h2 must not sit on the GitHub rule.
     public static func snapOutOfHeadingRule(source: String, selected: NSRange) -> NSRange? {
         let ns = source as NSString
@@ -285,7 +293,7 @@ public enum MarkdownEditing {
         if line.hasSuffix("\n") { line.removeLast() }
         let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-        if isSetextUnderline(line), lineRange.location > 0 {
+        if isSetextUnderline(line), lineRange.location > 0, isParsedSetextUnderline(source, lineRange) {
             let prev = ns.lineRange(for: NSRange(location: lineRange.location - 1, length: 0))
             var prevText = ns.substring(with: prev)
             if prevText.hasSuffix("\n") { prevText.removeLast() }
@@ -297,7 +305,7 @@ public enum MarkdownEditing {
             let prev = ns.lineRange(for: NSRange(location: lineRange.location - 1, length: 0))
             var prevText = ns.substring(with: prev)
             if prevText.hasSuffix("\n") { prevText.removeLast() }
-            if isATXHeadingLine(prevText, maxLevel: 2) || isSetextUnderline(prevText) {
+            if isATXHeadingLine(prevText, maxLevel: 2) || (isSetextUnderline(prevText) && isParsedSetextUnderline(source, prev)) {
                 return NSRange(location: NSMaxRange(lineRange), length: 0)
             }
         }
@@ -502,7 +510,7 @@ public enum MarkdownEditing {
 
     public static func handleReturn(currentLine: String) -> ReturnAction {
         let trimmed = currentLine.trimmingCharacters(in: .whitespaces)
-        if PageBreakMarker.isPageBreakLine(currentLine) {
+        if PageBreakMarker.isPageBreakLine(currentLine) || MarkdownSyntax.isThematicBreak(trimmed) {
             return .insert("\n")
         }
         if let prefix = listPrefix(currentLine) {

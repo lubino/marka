@@ -39,6 +39,22 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
     static let bottomPad: CGFloat = 12
     static let edgeInset: CGFloat = topPad
 
+    /// Cell text size: the document's body size (Settings → Font Size), in the system font as on GitHub.
+    var fontSize: CGFloat = EditorSettings.default.fontSize {
+        didSet { if fontSize != oldValue { needsLayout = true; needsDisplay = true } }
+    }
+
+    static func cellFont(size: CGFloat, header: Bool) -> NSFont {
+        .systemFont(ofSize: size, weight: header ? .semibold : .regular)
+    }
+
+    /// Space above and below a cell's text: a one-line row stays `rowHeight` tall with its text centred.
+    static func textPadY(fontSize: CGFloat) -> CGFloat {
+        let font = cellFont(size: fontSize, header: false)
+        let line = ceil(font.ascender - font.descender + font.leading)
+        return max(6, floor((rowHeight - line) / 2))
+    }
+
     private var flow: PageLayout.TableFlow?
     private var slices: [TableSliceView] = []
     private var columnWidths: [CGFloat] = []
@@ -176,10 +192,10 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
 
     /// Column widths from what cells *show* (text without Markdown, pictures at their size, never
     /// more than 55 % of the table each), then row heights from the pictures in each row.
-    static func layoutMetrics(block: TableMutator.Block, maxWidth: CGFloat, base: URL?) -> (columns: [CGFloat], rowHeights: [Int: CGFloat]) {
+    static func layoutMetrics(block: TableMutator.Block, maxWidth: CGFloat, base: URL?, fontSize: CGFloat) -> (columns: [CGFloat], rowHeights: [Int: CGFloat]) {
         let cols = max(1, block.columnCount)
         var widths = Array(repeating: Self.minColumn, count: cols)
-        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let font = cellFont(size: fontSize, header: true)
         let cap = maxWidth * 0.55
         for row in block.rows.enumerated() where row.offset != 1 {
             for (c, cell) in row.element.enumerated() where c < cols {
@@ -197,16 +213,29 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
             let scale = maxWidth / total
             widths = widths.map { $0 * scale }
         }
+        // Text wider than its column wraps: the row grows to its tallest cell (nothing is cut off).
+        let padY = textPadY(fontSize: fontSize)
         var heights: [Int: CGFloat] = [:]
         for row in block.rows.indices where row != 1 {
             var tallest: CGFloat = 0
+            var tallestText: CGFloat = 0
             for (c, cell) in block.rows[row].enumerated() where c < cols {
+                let text = cell.trimmingCharacters(in: .whitespaces)
+                if !text.isEmpty {
+                    let shown = CellMarkdown.attributed(text, font: cellFont(size: fontSize, header: row == 0), color: .black,
+                                                        darkPaper: false, base: base,
+                                                        maxPictureWidth: max(16, widths[c] - Self.cellPadX * 2))
+                    let box = shown.boundingRect(with: CGSize(width: max(8, widths[c] - Self.cellPadX * 2), height: .greatestFiniteMagnitude),
+                                                 options: [.usesLineFragmentOrigin, .usesFontLeading])
+                    tallestText = max(tallestText, ceil(box.height))
+                }
                 for image in CellMarkdown.cellImages(cell.replacingOccurrences(of: "\\|", with: "|"), base: base,
                                                      maxWidth: max(16, widths[c] - Self.cellPadX * 2)) {
                     tallest = max(tallest, image.picture?.size.height ?? 0)
                 }
             }
-            if tallest > 0 { heights[row] = max(Self.rowHeight, tallest + 12) }
+            let needed = max(tallest > 0 ? tallest + 12 : 0, tallestText + padY * 2)
+            if needed > Self.rowHeight { heights[row] = ceil(needed) }
         }
         return (widths, heights)
     }
@@ -269,7 +298,7 @@ final class PagesTableView: NSView, NSTextFieldDelegate {
     }
 
     private func measureColumns(maxWidth: CGFloat) {
-        let metrics = Self.layoutMetrics(block: block, maxWidth: maxWidth, base: documentDirectory)
+        let metrics = Self.layoutMetrics(block: block, maxWidth: maxWidth, base: documentDirectory, fontSize: fontSize)
         columnWidths = metrics.columns
         rowHeights = metrics.rowHeights
     }
@@ -864,6 +893,7 @@ private final class TableSliceView: NSView {
     private var darkPaper = false
     private var block: TableMutator.Block?
     var fillsPaper: Bool { true }
+    private var fontSize: CGFloat { parent?.fontSize ?? EditorSettings.default.fontSize }
 
     override var isFlipped: Bool { true }
 
@@ -923,7 +953,7 @@ private final class TableSliceView: NSView {
             return
         }
         let cells = block.rows.map { $0.joined(separator: "\u{1f}") }.joined(separator: "\u{1e}")
-        let key = "\(block.range.location)-\(block.rows.count)-\(block.columnCount)-\(spec.page)-\(spec.rows.count)-\(cells)"
+        let key = "\(fontSize)-\(block.range.location)-\(block.rows.count)-\(block.columnCount)-\(spec.page)-\(spec.rows.count)-\(cells)"
         if key == fieldKey { return }
         // Old fields belong to the previous table shape: never let them commit their text into the
         // new one (that wrote stale values into moved/inserted rows and columns).
@@ -937,18 +967,19 @@ private final class TableSliceView: NSView {
                 field.isBordered = false
                 field.drawsBackground = false
                 field.focusRingType = .none
-                field.font = row.storageRow == 0
-                    ? .systemFont(ofSize: 12, weight: .semibold)
-                    : .systemFont(ofSize: 12, weight: .regular)
+                field.font = PagesTableView.cellFont(size: fontSize, header: row.storageRow == 0)
                 field.textColor = Theme.bodyColor(darkPaper: darkPaper)
                 field.delegate = parent
-                field.lineBreakMode = .byTruncatingTail
-                field.cell?.wraps = false
+                // Long text wraps onto more lines (the row is measured tall enough), never cut off.
+                field.lineBreakMode = .byWordWrapping
+                field.usesSingleLineMode = false
+                field.cell?.wraps = true
+                field.cell?.isScrollable = false
                 field.tag = row.storageRow * 1000 + c
                 let value = row.storageRow < block.rows.count && c < block.rows[row.storageRow].count
                     ? block.rows[row.storageRow][c]
                     : ""
-                let cellFont = field.font ?? .systemFont(ofSize: 12)
+                let cellFont = field.font ?? PagesTableView.cellFont(size: fontSize, header: false)
                 let ink = Theme.bodyColor(darkPaper: darkPaper)
                 let dark = darkPaper
                 let alignment = c < block.alignments.count ? block.alignments[c] : .none
@@ -988,6 +1019,7 @@ private final class TableSliceView: NSView {
 
     func layoutFields() {
         let tableX: CGFloat = 0
+        let padY = PagesTableView.textPadY(fontSize: fontSize)
         for field in fields {
             let storage = field.tag / 1000
             let column = field.tag % 1000
@@ -1002,9 +1034,9 @@ private final class TableSliceView: NSView {
             let w = column < columnWidths.count ? columnWidths[column] : PagesTableView.minColumn
             let frame = CGRect(
                 x: x + PagesTableView.cellPadX - 2,
-                y: (row.y - spec.y) + 5,
+                y: (row.y - spec.y) + padY - 1,
                 width: max(20, w - PagesTableView.cellPadX * 2 + 4),
-                height: max(18, row.height - 10)
+                height: max(18, row.height - padY * 2 + 2)
             )
             let resized = abs(field.frame.width - frame.width) > 0.5
             field.frame = frame
@@ -1028,7 +1060,7 @@ private final class TableSliceView: NSView {
     /// Markdown on every draw cost frames while scrolling. Rebuilt when the table, its column
     /// widths or the paper change.
     private var cellTextCache: [Int: NSAttributedString] = [:]
-    private var cellTextCacheKey: (block: TableMutator.Block, widths: [CGFloat], dark: Bool)?
+    private var cellTextCacheKey: (block: TableMutator.Block, widths: [CGFloat], dark: Bool, size: CGFloat)?
 
     func dropCellTextCache() {
         cellTextCache = [:]
@@ -1037,15 +1069,14 @@ private final class TableSliceView: NSView {
 
     /// Cell text of a slice without fields (off screen, thumbnails) - where the fields show it.
     private func drawCellText(block: TableMutator.Block) {
-        let cacheValid = cellTextCacheKey.map { $0.block == block && $0.widths == columnWidths && $0.dark == darkPaper } ?? false
+        let cacheValid = cellTextCacheKey.map { $0.block == block && $0.widths == columnWidths && $0.dark == darkPaper && $0.size == fontSize } ?? false
         if !cacheValid {
             cellTextCache = [:]
-            cellTextCacheKey = (block, columnWidths, darkPaper)
+            cellTextCacheKey = (block, columnWidths, darkPaper, fontSize)
         }
+        let padY = PagesTableView.textPadY(fontSize: fontSize)
         for row in spec.rows where !row.isRepeatedHeader {
-            let font: NSFont = row.storageRow == 0
-                ? .systemFont(ofSize: 12, weight: .semibold)
-                : .systemFont(ofSize: 12, weight: .regular)
+            let font = PagesTableView.cellFont(size: fontSize, header: row.storageRow == 0)
             var x: CGFloat = 0
             for c in 0..<max(1, block.columnCount) {
                 let w = c < columnWidths.count ? columnWidths[c] : PagesTableView.minColumn
@@ -1066,7 +1097,7 @@ private final class TableSliceView: NSView {
                 }
                 guard text.length > 0 else { continue }
                 text.draw(
-                    with: CGRect(x: x + PagesTableView.cellPadX, y: row.y - spec.y + 6, width: max(8, w - PagesTableView.cellPadX * 2), height: max(16, row.height - 12)),
+                    with: CGRect(x: x + PagesTableView.cellPadX, y: row.y - spec.y + padY, width: max(8, w - PagesTableView.cellPadX * 2), height: max(16, row.height - padY * 2 + 1)),
                     options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
                 )
             }
@@ -1107,13 +1138,14 @@ private final class TableSliceView: NSView {
         let styled = NSMutableAttributedString(attributedString: text)
         let style = NSMutableParagraphStyle()
         style.alignment = alignment == .center ? .center : alignment == .right ? .right : .left
-        style.lineBreakMode = .byTruncatingTail
+        style.lineBreakMode = .byWordWrapping
         styled.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: styled.length))
         return styled
     }
 
     private func drawRepeatedHeaderText(block: TableMutator.Block) {
-        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let font = PagesTableView.cellFont(size: fontSize, header: true)
+        let padY = PagesTableView.textPadY(fontSize: fontSize)
         for row in spec.rows where row.isRepeatedHeader {
             var x: CGFloat = 0
             for c in 0..<max(1, block.columnCount) {
@@ -1124,7 +1156,7 @@ private final class TableSliceView: NSView {
                                         c < block.alignments.count ? block.alignments[c] : .none)
                 if text.length > 0 {
                     text.draw(
-                        with: CGRect(x: x + PagesTableView.cellPadX, y: row.y - spec.y + 6, width: max(8, w - PagesTableView.cellPadX * 2), height: max(16, row.height - 12)),
+                        with: CGRect(x: x + PagesTableView.cellPadX, y: row.y - spec.y + padY, width: max(8, w - PagesTableView.cellPadX * 2), height: max(16, row.height - padY * 2 + 1)),
                         options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
                     )
                 }
@@ -1143,6 +1175,7 @@ private final class TableSliceView: NSView {
             )
         }
         guard let block else { return }
+        let padY = PagesTableView.textPadY(fontSize: fontSize)
         let tableW = max(8, columnWidths.reduce(0, +))
         for row in spec.rows {
             let y = row.y - spec.y
@@ -1156,9 +1189,7 @@ private final class TableSliceView: NSView {
                 NSBezierPath(rect: toPage(CGRect(x: cx + 0.5, y: y + 0.5, width: w - 1, height: row.height))).stroke()
                 cx += w
             }
-            let font: NSFont = row.storageRow == 0
-                ? .systemFont(ofSize: 12, weight: .semibold)
-                : .systemFont(ofSize: 12, weight: .regular)
+            let font = PagesTableView.cellFont(size: fontSize, header: row.storageRow == 0)
             var x: CGFloat = 0
             for c in 0..<max(1, block.columnCount) {
                 let w = c < columnWidths.count ? columnWidths[c] : PagesTableView.minColumn
@@ -1171,9 +1202,9 @@ private final class TableSliceView: NSView {
                 if text.length > 0 {
                     let cell = toPage(CGRect(
                         x: x + PagesTableView.cellPadX,
-                        y: y + 6,
+                        y: y + padY,
                         width: max(8, w - PagesTableView.cellPadX * 2),
-                        height: max(16, row.height - 12)
+                        height: max(16, row.height - padY * 2 + 1)
                     ))
                     text.draw(with: cell, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
                 }

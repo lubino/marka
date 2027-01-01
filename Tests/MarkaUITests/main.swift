@@ -369,6 +369,21 @@ enum MarkaUITests {
         expect(harness.markdown.contains("| **Bold**") || harness.markdown.contains("|**Bold**"), "leaving the cell keeps its Markdown in the file, got \(harness.markdown)")
         expect(harness.tableCellDisplay(row: 2, column: 0)?.text == "Bold", "the left cell is rendered again")
 
+        // Cells use the body text size, and text wider than its column wraps: the row grows instead
+        // of cutting the text off.
+        let tableSizes = harness.tableFontSizes
+        expect(tableSizes.table == tableSizes.body, "table text uses the body size, got \(tableSizes)")
+        let long = Array(repeating: "wrapping words", count: 40).joined(separator: " ")
+        harness.loadMarkdown("| A | B |\n| --- | --- |\n| short | \(long) |\n| x | y |\n")
+        expect(harness.tableRowHeight(2) > 60, "a long cell wraps and its row grows, got \(harness.tableRowHeight(2))")
+        expect(harness.tableRowHeight(3) == 28, "a one-line row keeps the normal height, got \(harness.tableRowHeight(3))")
+
+        // Fenced code is 90 % of the body size (like inline code), not larger than the text around it.
+        harness.loadMarkdown("Body\n\n```bash\necho short\n```\n")
+        let codeAt = (harness.markdown as NSString).range(of: "echo").location
+        let codeSize = harness.fontSize(at: codeAt), bodySize = harness.tableFontSizes.body
+        expect(abs(codeSize - bodySize * 0.9) < 0.01, "code block text is 90 % of the body size, got \(codeSize) for body \(bodySize)")
+
         // No empty last page: pages follow the content, also when it shrinks.
         harness.loadMarkdown("Hello\n\n\n")
         expect(harness.pageCount == 1, "a short document is one page, got \(harness.pageCount)")
@@ -716,6 +731,29 @@ enum MarkaUITests {
         harness.typeAtCaret("X")
         expect(harness.markdown.contains("# TitleX") == false, "typing does not append onto the heading through the rule")
         expect(harness.markdown.contains("X"), "text after a heading lands below the rule, got \(harness.markdown)")
+
+        // Typing a thematic break "---" key by key must stay on its own line (the caret snap
+        // for setext heading underlines must not move the third "-" onto the line above).
+        for (doc, label) in [("Intro\n\n", "after a paragraph"), ("", "empty document"), ("# Title\n\nText\n\n", "after a heading")] {
+            harness.loadMarkdown(doc)
+            harness.select(NSRange(location: (doc as NSString).length, length: 0))
+            for ch in ["-", "-", "-", "\n", "\n", "E", "n", "d"] { harness.typeAtCaret(ch) }
+            expect(harness.markdown == doc + "---\n\nEnd", "typing --- \(label) keeps the rule intact, got \(harness.markdown.debugDescription)")
+        }
+        // Editing an existing rule: the caret placed on it stays there and typing extends it.
+        harness.loadMarkdown("Intro\n\n---\n\nEnd\n")
+        harness.select(NSRange(location: ("Intro\n\n---" as NSString).length, length: 0))
+        harness.typeAtCaret("-")
+        expect(harness.markdown == "Intro\n\n----\n\nEnd\n", "typing at the end of an existing rule edits that rule, got \(harness.markdown.debugDescription)")
+        harness.loadMarkdown("Intro\n\n---\n\nEnd\n")
+        harness.select(NSRange(location: ("Intro\n\n" as NSString).length, length: 3))
+        harness.typeAtCaret("")
+        expect(harness.markdown == "Intro\n\n\n\nEnd\n", "deleting a selected rule removes only it, got \(harness.markdown.debugDescription)")
+        // Setext heading underline keeps its existing caret behaviour.
+        harness.loadMarkdown("Title\n---\n\n")
+        harness.select(NSRange(location: ("Title\n---\n" as NSString).length, length: 0))
+        harness.typeAtCaret("X")
+        expect(harness.markdown.hasPrefix("Title\n---\n"), "setext underline stays intact, got \(harness.markdown.debugDescription)")
 
         harness.loadMarkdown("Hi")
         harness.typeText("!")

@@ -1142,6 +1142,50 @@ enum MarkaTests {
             print("SKIP git tests: git is not installed")
         }
 
+        // Thematic break "---": parsing, inserting, typing, caret.
+        do {
+            func kinds(_ source: String) -> [StyleKind] {
+                MarkdownSyntax.spans(in: source).filter { $0.role == .content }.map(\.kind)
+            }
+            expect(kinds("---").contains(.thematicBreak), "--- alone is a rule")
+            expect(kinds("Intro\n\n---\n\nEnd").contains(.thematicBreak), "--- between paragraphs is a rule")
+            for rule in ["***", "___", "- - -", "* * *", "-----", "  ---  "] {
+                expect(kinds("A\n\n\(rule)\n\nB").contains(.thematicBreak), "\(rule.debugDescription) is a rule")
+            }
+            expect(kinds("Title\n---").first == .heading(2), "--- under text is a setext h2")
+            expect(!kinds("Title\n---").contains(.thematicBreak), "setext underline is not a rule")
+            expect(!kinds("A\n\n--\n\nB").contains(.thematicBreak), "-- is not a rule")
+            expect(kinds("- - -").contains(.thematicBreak) && !kinds("- - -").contains(.list(ordered: false, task: false)), "- - - is a rule, not a list")
+            expect(!kinds("```\n---\n```").contains(.thematicBreak), "--- in a code block is code")
+            expect(MarkdownEditing.format(at: NSRange(location: 8, length: 0), in: "Intro\n\n---\n\nEnd").inThematicBreak, "caret on a rule reports a rule")
+
+            let inserted = MarkdownEditing.insertHorizontalRule(source: "Intro", selected: NSRange(location: 5, length: 0))
+            expectEqual(inserted.text, "Intro\n\n---\n\n", "Horizontal Rule inserts a separated ---")
+            expectEqual(inserted.selected, NSRange(location: 12, length: 0), "caret lands after the rule")
+            expect(kinds(inserted.text).contains(.thematicBreak), "inserted rule parses as a rule")
+
+            expectEqual(MarkdownEditing.handleReturn(currentLine: "---"), .insert("\n"), "Return on --- is a plain newline")
+            expectEqual(MarkdownEditing.handleReturn(currentLine: "- - -"), .insert("\n"), "Return on - - - does not continue a list")
+            expectEqual(MarkdownEditing.handleReturn(currentLine: "* * *"), .insert("\n"), "Return on * * * does not continue a list")
+
+            // The WYSIWYG caret snap for setext underlines must leave a standalone rule alone,
+            // otherwise typing the third "-" of "---" lands on the line above.
+            for doc in ["", "Intro\n\n", "# Title\n\n"] {
+                var text = doc
+                for ch in ["-", "-", "-"] {
+                    var caret = (text as NSString).length
+                    if let snapped = MarkdownEditing.snapOutOfHeadingRule(source: text, selected: NSRange(location: caret, length: 0)) {
+                        caret = snapped.location
+                    }
+                    text = (text as NSString).replacingCharacters(in: NSRange(location: caret, length: 0), with: ch)
+                }
+                expectEqual(text, doc + "---", "typing --- after \(doc.debugDescription) stays on one line")
+            }
+            expect(MarkdownEditing.snapOutOfHeadingRule(source: "Intro\n\n---\n\nEnd", selected: NSRange(location: 10, length: 0)) == nil, "caret on a standalone rule is not moved")
+            expect(MarkdownEditing.snapOutOfHeadingRule(source: "Intro\n\n---\n\nEnd", selected: NSRange(location: 11, length: 0)) == nil, "blank line under a rule is not moved")
+            expectEqual(MarkdownEditing.snapOutOfHeadingRule(source: "Title\n---\n", selected: NSRange(location: 9, length: 0)), NSRange(location: 5, length: 0), "caret on a setext underline still snaps to the heading")
+        }
+
         if failed > 0 {
             fputs("\(failed) test(s) failed.\n", stderr)
             exit(1)

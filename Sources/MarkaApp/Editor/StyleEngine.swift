@@ -103,8 +103,18 @@ enum Theme {
         }
     }
 
-    /// The monospaced label font, created once.
-    @MainActor static let codeLabelFont: NSFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+    /// Fenced code text: 90 % of the body size (like inline code), so monospaced code does not look
+    /// larger than the body text next to it.
+    static func codeBlockFont(_ settings: EditorSettings) -> NSFont {
+        codeFont(settings).withSize(codeBlockSize(settings.fontSize))
+    }
+
+    static func codeBlockSize(_ bodySize: CGFloat) -> CGFloat { max(8, bodySize * 0.9) }
+
+    /// The language label in a fenced block's top-left corner (screen and PDF), at the code's size.
+    static func codeLabelFont(bodySize: CGFloat) -> NSFont {
+        NSFont.monospacedSystemFont(ofSize: codeBlockSize(bodySize), weight: .medium)
+    }
 
     static func drawCodeBlockFill(in rect: CGRect, darkPaper: Bool) {
         guard rect.width > 1, rect.height > 1 else { return }
@@ -610,7 +620,7 @@ enum StyleEngine {
                 attrs[.kern] = 0.2
             }
         case .codeBlock:
-            attrs[.font] = Theme.codeFont(settings)
+            attrs[.font] = Theme.codeBlockFont(settings)
             attrs[.foregroundColor] = bodyColor
             attrs[.backgroundColor] = NSColor.clear
             attrs[.paragraphStyle] = Theme.bodyParagraph(

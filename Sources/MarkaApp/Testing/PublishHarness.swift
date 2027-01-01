@@ -503,6 +503,19 @@ extension EditorWindowHarness {
     /// Height of a storage row of the first table.
     public func tableRowHeight(_ row: Int) -> CGFloat { controller.testCanvas.firstTable?.height(of: row) ?? 0 }
 
+    /// Point size of the editor's text at a UTF-16 location.
+    public func fontSize(at location: Int) -> CGFloat {
+        let storage = controller.testCanvas.textView.textStorage
+        guard let storage, location < storage.length else { return 0 }
+        return (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+    }
+
+    /// Cell text size of the first table and the document's body size.
+    public var tableFontSizes: (table: CGFloat, body: CGFloat) {
+        let canvas = controller.testCanvas
+        return (canvas.firstTable?.fontSize ?? 0, canvas.textView.editorSettings.fontSize)
+    }
+
     /// Clicking picture `index` in a cell of the first table (as the cell's field editor reports it).
     public func clickCellImage(row: Int, column: Int, index: Int = 0) {
         let canvas = controller.testCanvas
