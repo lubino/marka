@@ -180,7 +180,8 @@ public final class EditorWindowHarness {
         controller.testScrollEditorToPage(page)
         pump(0.2)
     }
-    public var sidebarReachesWindowTop: Bool { controller.testSidebarReachesWindowTop }
+    /// Distance from the window's top edge to the thumbnail pane.
+    public var sidebarTopGap: CGFloat { controller.testSidebarTopGap }
     public var editorRunsUnderToolbar: Bool { controller.testEditorRunsUnderToolbar }
     public var editorTopInset: CGFloat { controller.testEditorTopInset }
     public var thumbnailBelowTitlebar: Bool { controller.testThumbnailBelowTitlebar }

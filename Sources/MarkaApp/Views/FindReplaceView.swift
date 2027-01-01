@@ -308,7 +308,9 @@ final class FindReplaceViewController: NSViewController, NSSearchFieldDelegate, 
     /// and size; each control is vertically centred on its field.
     /// Where the typed text starts in each field (field coordinates): Find and Replace must match.
     var testTextStarts: (find: CGFloat, replace: CGFloat) {
-        _ = view
+        // Measure laid-out fields: in an empty one the text rect is only the cell's insets.
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+        view.layoutSubtreeIfNeeded()
         func start(_ field: NSSearchField) -> CGFloat {
             (field.cell as? NSSearchFieldCell)?.searchTextRect(forBounds: field.bounds).minX ?? 0
         }

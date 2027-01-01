@@ -1108,13 +1108,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, Mar
     var testHighlightedThumbnails: [Int] { sidebar.testHighlightedPages }
     func testScrollEditorToPage(_ page: Int) { canvas.scrollToPage(page, in: scroll) }
     /// Top edge of `view` in window coordinates reaches the window's top (under the titlebar).
-    private func reachesWindowTop(_ view: NSView) -> Bool {
-        guard let window else { return false }
-        let frame = view.convert(view.bounds, to: nil)
-        return frame.maxY >= window.frame.height - 1.5
+    private func gapToWindowTop(_ view: NSView) -> CGFloat {
+        guard let window else { return .infinity }
+        return window.frame.height - view.convert(view.bounds, to: nil).maxY
     }
-    var testSidebarReachesWindowTop: Bool { reachesWindowTop(sidebar) }
-    var testEditorRunsUnderToolbar: Bool { reachesWindowTop(scroll) }
+    var testSidebarTopGap: CGFloat { gapToWindowTop(sidebar) }
+    var testEditorRunsUnderToolbar: Bool { gapToWindowTop(scroll) <= 1.5 }
     var testEditorTopInset: CGFloat { scroll.contentInsets.top }
     var testThumbnailBelowTitlebar: Bool {
         guard let window else { return false }

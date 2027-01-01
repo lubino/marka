@@ -116,7 +116,9 @@ enum MarkaUITests {
         expect(harness.hasFullSizeContent, "full-size content: the document runs under the toolbar like Preview")
         expect(harness.usesSplitViewController, "window content is an NSSplitViewController")
         expect(harness.sidebarIsSystemSidebar, "thumbnail pane is a system sidebar split item (glass on macOS 26+)")
-        expect(harness.sidebarReachesWindowTop, "thumbnail pane starts at the top, next to the window controls")
+        // macOS may float the glass sidebar a few points inside the window; below the title bar
+        // (28 pt or more) would be wrong.
+        expect(harness.sidebarTopGap <= 12, "thumbnail pane starts at the top, next to the window controls, gap \(harness.sidebarTopGap)")
         expect(harness.editorRunsUnderToolbar, "editor scroll view extends under the semi-transparent toolbar")
         expect(harness.editorTopInset > 20, "first page starts below the toolbar via content insets, got \(harness.editorTopInset)")
         expect(harness.windowSupportsNativeTabs, "plain NSWindow with native tabbing (no tab-bar suppression)")
