@@ -510,6 +510,13 @@ extension EditorWindowHarness {
         return (storage.attribute(.font, at: location, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
     }
 
+    /// Draws page 1 off-screen like the thumbnails do; returns how many snapshots have a size.
+    public func snapshotFirstPage(times: Int) -> Int {
+        (0..<times).filter { _ in
+            autoreleasepool { controller.testCanvas.snapshot(page: 0, size: CGSize(width: 120, height: 170)).size.width > 0 }
+        }.count
+    }
+
     /// Cell text size of the first table and the document's body size.
     public var tableFontSizes: (table: CGFloat, body: CGFloat) {
         let canvas = controller.testCanvas

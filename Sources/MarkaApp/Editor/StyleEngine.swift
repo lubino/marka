@@ -112,9 +112,30 @@ enum Theme {
     static func codeBlockSize(_ bodySize: CGFloat) -> CGFloat { max(8, bodySize * 0.9) }
 
     /// The language label in a fenced block's top-left corner (screen and PDF), at the code's size.
-    static func codeLabelFont(bodySize: CGFloat) -> NSFont {
-        NSFont.monospacedSystemFont(ofSize: codeBlockSize(bodySize), weight: .medium)
+    /// Created once per size and kept: with a new font on every draw, CoreText on macOS 26 now and
+    /// then aborted in thumbnail drawing ("attempt to insert nil object", see `paperSecondaryText`).
+    @MainActor static func codeLabelAttributes(bodySize: CGFloat, darkPaper: Bool) -> [NSAttributedString.Key: Any] {
+        let key = CodeLabelKey(size: codeBlockSize(bodySize), dark: darkPaper)
+        if let cached = codeLabelCache[key] { return cached }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: key.size, weight: .medium),
+            .foregroundColor: paperSecondaryText(darkPaper: darkPaper)
+        ]
+        codeLabelCache[key] = attributes
+        return attributes
     }
+
+    /// Page numbers are drawn off-screen too: fixed paper colours and kept fonts, as above.
+    @MainActor static func pageNumberAttributes(darkPaper: Bool) -> [NSAttributedString.Key: Any] {
+        darkPaper ? pageNumberOnDark : pageNumberOnWhite
+    }
+    @MainActor private static let pageNumberOnWhite: [NSAttributedString.Key: Any] =
+        [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: paperSecondaryText(darkPaper: false)]
+    @MainActor private static let pageNumberOnDark: [NSAttributedString.Key: Any] =
+        [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: paperSecondaryText(darkPaper: true)]
+
+    private struct CodeLabelKey: Hashable { let size: CGFloat; let dark: Bool }
+    @MainActor private static var codeLabelCache: [CodeLabelKey: [NSAttributedString.Key: Any]] = [:]
 
     static func drawCodeBlockFill(in rect: CGRect, darkPaper: Bool) {
         guard rect.width > 1, rect.height > 1 else { return }

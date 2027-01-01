@@ -114,10 +114,7 @@ final class PagedEditorView: NSView {
             path.stroke()
             if geometry.showPageNumbers {
                 let label = "\(i + 1)" as NSString
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: 9),
-                    .foregroundColor: NSColor.secondaryLabelColor
-                ]
+                let attrs = Theme.pageNumberAttributes(darkPaper: darkPaper)
                 let size = label.size(withAttributes: attrs)
                 let point = CGPoint(
                     x: paper.midX - size.width / 2,
@@ -1092,10 +1089,7 @@ final class PagedEditorView: NSView {
                         let shape = pageRect(fromCanvas: rect)
                         (language as NSString).draw(
                             at: CGPoint(x: shape.minX + 12, y: shape.minY + 8),
-                            withAttributes: [
-                                .font: Theme.codeLabelFont(bodySize: textView.editorSettings.fontSize),
-                                .foregroundColor: Theme.paperSecondaryText(darkPaper: darkPaper)
-                            ]
+                            withAttributes: Theme.codeLabelAttributes(bodySize: textView.editorSettings.fontSize, darkPaper: darkPaper)
                         )
                     }
                 }

@@ -177,10 +177,7 @@ enum PDFExporter {
 
         if geometry.showPageNumbers {
             let label = "\(index + 1)" as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9),
-                .foregroundColor: NSColor.secondaryLabelColor
-            ]
+            let attrs = Theme.pageNumberAttributes(darkPaper: canvas.darkPaper)
             let size = label.size(withAttributes: attrs)
             label.draw(at: CGPoint(x: (paper.width - size.width) / 2, y: paper.height - geometry.margin / 2 - size.height / 2), withAttributes: attrs)
         }

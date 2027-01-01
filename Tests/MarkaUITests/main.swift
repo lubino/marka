@@ -743,6 +743,10 @@ enum MarkaUITests {
         expect(harness.markdown.contains("# TitleX") == false, "typing does not append onto the heading through the rule")
         expect(harness.markdown.contains("X"), "text after a heading lands below the rule, got \(harness.markdown)")
 
+        // Thumbnails draw code labels off-screen; on macOS 26 this crashed now and then.
+        harness.loadMarkdown((1...12).map { "```\(["bash", "swift", "json"][$0 % 3])\necho \($0)\n```" }.joined(separator: "\n\n"))
+        expect(harness.snapshotFirstPage(times: 150) == 150, "off-screen snapshots of code labels always draw")
+
         // Typing a thematic break "---" key by key must stay on its own line (the caret snap
         // for setext heading underlines must not move the third "-" onto the line above).
         for (doc, label) in [("Intro\n\n", "after a paragraph"), ("", "empty document"), ("# Title\n\nText\n\n", "after a heading")] {

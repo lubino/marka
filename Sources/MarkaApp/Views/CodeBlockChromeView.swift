@@ -30,10 +30,7 @@ final class CodeBlockBackgroundView: NSView {
             let label = language as NSString
             label.draw(
                 at: CGPoint(x: shape.minX + 12, y: shape.minY + 8),
-                withAttributes: [
-                    .font: Theme.codeLabelFont(bodySize: fontSize),
-                    .foregroundColor: Theme.paperSecondaryText(darkPaper: darkPaper)
-                ]
+                withAttributes: Theme.codeLabelAttributes(bodySize: fontSize, darkPaper: darkPaper)
             )
         }
     }
