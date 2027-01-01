@@ -2,7 +2,7 @@
 
 **Marka** is a free, source-available Markdown editor for macOS. You write like in Word or Pages - no visible `**` or `#` - while the file stays clean GitHub-Flavored Markdown. Your document is laid out on real A4 pages, exactly as it will print or export to PDF.
 
-Native Swift and AppKit: no Electron, no web view, a ~5 MB download.
+Native Swift and AppKit: no Electron, no web view, under 10 MB.
 
 [**⬇ Download Marka for macOS**](https://github.com/lubino/marka/releases/latest) · macOS 14 Sonoma or newer · Apple Silicon and Intel · [MITNC-1.1 license](#license)
 
@@ -19,7 +19,7 @@ Native Swift and AppKit: no Electron, no web view, a ~5 MB download.
 - **Math and diagrams without a browser.** LaTeX math (`$…$`, `$$…$$`) and Mermaid flowcharts, sequence diagrams and pie charts, typeset natively.
 - **Tables that feel like Pages.** GitHub-style tables with in-place editing, drag-to-reorder rows and columns, and one-click insert or delete.
 - **Publish to Git in one click.** When your document lives in a Git repository, **Publish** commits it - together with the other open documents of that repository - and pushes to `origin`.
-- **A real Mac app.** Tabs, Liquid Glass on macOS 26, dark mode, the system share sheet, find and replace, and syntax-highlighted code in a ~5 MB app.
+- **A real Mac app.** Tabs, Liquid Glass on macOS 26, dark mode, the system share sheet, find and replace, and syntax-highlighted code in an app under 10 MB.
 
 Looking for a **Typora alternative**, a native **Obsidian**-style editor for single files, or a modern successor to **MacDown**? Marka is free, native, and its source code is public.
 

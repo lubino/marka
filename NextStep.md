@@ -165,7 +165,7 @@ All non-public endpoints require a bearer token; tokens are managed in the admin
 - [ ] Opted in: at most one request per 7 days, payload < 4 KB, matches "View what will be sent" byte-for-byte.
 - [ ] Opted out or kill switch: zero requests.
 - [ ] No document content, file name, path or IP stored anywhere (unit tests + server code review).
-- [ ] Launch time and memory budgets from `AGENTS.md` still met; bundle still ≤ 8 MB.
+- [ ] Launch time and memory budgets from `AGENTS.md` still met; bundle still ≤ 10 MB.
 - [ ] CMP: versioned consent texts, append-only consent log, withdrawal/erasure from the app and the admin UI, per-ID JSON export.
 - [ ] Tokens: ingest/read/admin scopes, hashed at rest, create/rotate/revoke/expiry in the UI and CLI, per-token rate limits, admin audit log.
 - [ ] Server runs on Swiss in Docker, reachable at `https://telemetry.marka.md`, dashboard behind Cloudflare Access.

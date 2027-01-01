@@ -15,7 +15,7 @@ Hard product rules (from the original spec):
 - Swift + AppKit (SwiftUI only if AppKit cannot do the job). TextKit 2 for layout - note the editor currently runs on AppKit's **TextKit 1 fallback** (`textLayoutManager == nil`) because `layoutManager` is touched; code that measures text must handle both (see `MarkdownTextView.inlineCodeBoxRects`).
 - **No WebKit, Electron, or JavaScript.** No `WKWebView`.
 - macOS 14+ (deployment target 14.0, so the compiler rejects newer APIs), Apple Silicon first, universal builds for releases. Liquid Glass only through runtime checks (`GlassChrome`); SF Symbols referenced by name must exist on macOS 14 or have a fallback (`DocumentWindowController.sonomaFallbackSymbols`).
-- App bundle ≤ 8 MB. Typical 20-page document ≤ 60 MB RAM. Launch under 0.5 s.
+- App bundle ≤ 10 MB (1.2.0: 9.1 MB, of which 1.4 MB is the macOS 26 icon in `Assets.car`). Typical 20-page document ≤ 60 MB RAM. Launch under 0.5 s.
 - Minimum dependencies. v1 uses a range-accurate parser in `MarkaCore` so styling maps 1:1 onto UTF-16 ranges in the source. Do not add packages without a written reason.
 - License: **MITNC-1.1** (MIT + No Capture, `LicenseRef-MITNC-1.1`) from 1.2.0; versions up to 1.1.1 stay MIT. It is source-available - never call Marka "open source" or "MIT". `LICENSE` is the official text from https://github.com/the-shop/mitnc with our copyright line; do not edit its terms. `build-app.sh` ships it as `Resources/LICENSE.txt`.
 - **The `.md` file is the source of truth.** Saving must not rewrite lines the user did not edit. Unedited documents round-trip **byte-identically** (BOM and line endings included).
