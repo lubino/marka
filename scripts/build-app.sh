@@ -31,6 +31,8 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 # Help → Marka Help / Keyboard Shortcuts / Marka Tutorial open these in Marka.
 cp "$ROOT_DIR/documents/Help.md" "$ROOT_DIR/documents/Shortcuts.md" "$APP_BUNDLE/Contents/Resources/"
+# The license travels with every copy of the app.
+cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE.txt"
 mkdir -p "$APP_BUNDLE/Contents/Resources/Tutorial"
 cp "$ROOT_DIR/documents/Marka.md" "$APP_BUNDLE/Contents/Resources/Tutorial/"
 # No Finder metadata in the bundle: codesign rejects extended attributes and .DS_Store files.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package Marka locally and publish a GitHub Release with DMG, ZIP, and checksums.
-# GitHub Actions currently fail on UI tests (Swift 6 isolation on the runner),
-# so this is the reliable way to ship binaries.
+# Fallback for when .github/workflows/release.yml cannot run - that workflow is the normal way to
+# release. Refuses to publish an app that is not notarized.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -146,12 +146,11 @@ TOKEN="$(github_token)"
 AUTH_HEADER="Authorization: Bearer ${TOKEN}"
 ACCEPT_HEADER="Accept: application/vnd.github+json"
 
-# Gatekeeper note: notarized Developer ID builds open normally; ad-hoc builds need Open Anyway.
-if spctl --assess --type execute --verbose=2 "$PACKAGE_ROOT/build/Marka.app" 2>&1 | grep -q "source=Notarized Developer ID"; then
-    SIGNING_NOTE="Signed with the ImplCode.com s.r.o. Developer ID and notarized by Apple, so macOS opens it without warnings."
-else
-    SIGNING_NOTE="Builds are ad-hoc signed. If macOS Gatekeeper blocks a browser-downloaded copy, run \`xattr -cr /Applications/Marka.app\` or click **Open Anyway** in **System Settings → Privacy & Security**."
+if ! spctl --assess --type execute --verbose=2 "$PACKAGE_ROOT/build/Marka.app" 2>&1 | grep -q "source=Notarized Developer ID"; then
+    echo "Error: build/Marka.app is not notarized; refusing to publish it." >&2
+    exit 1
 fi
+SIGNING_NOTE="Signed with the ImplCode.com s.r.o. Developer ID and notarized by Apple, so macOS opens it without warnings."
 
 NOTES="$(cat <<EOF
 ### Quick install

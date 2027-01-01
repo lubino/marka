@@ -1,10 +1,10 @@
 # Marka - native Markdown editor for Mac
 
-**Marka** is a free, open-source Markdown editor for macOS. You write like in Word or Pages - no visible `**` or `#` - while the file stays clean GitHub-Flavored Markdown. Your document is laid out on real A4 pages, exactly as it will print or export to PDF.
+**Marka** is a free, source-available Markdown editor for macOS. You write like in Word or Pages - no visible `**` or `#` - while the file stays clean GitHub-Flavored Markdown. Your document is laid out on real A4 pages, exactly as it will print or export to PDF.
 
 Native Swift and AppKit: no Electron, no web view, a ~5 MB download.
 
-[**⬇ Download Marka for macOS**](https://github.com/lubino/marka/releases/latest) · macOS 14 Sonoma or newer · Apple Silicon and Intel · MIT license
+[**⬇ Download Marka for macOS**](https://github.com/lubino/marka/releases/latest) · macOS 14 Sonoma or newer · Apple Silicon and Intel · [MITNC-1.1 license](#license)
 
 > [!TIP]
 > **New to Marka? Start with the tutorial.** [**Marka.md**](documents/Marka.md) is a hands-on tour of every feature - code blocks you can run, tables, pictures, math, diagrams, emoji, Git - and you learn Marka in a few minutes by trying things out in it. Open it **in Marka**: it is in the **Marka Tutorial** folder of the downloaded disk image, and in the app under **Help → Marka Tutorial**.
@@ -21,7 +21,7 @@ Native Swift and AppKit: no Electron, no web view, a ~5 MB download.
 - **Publish to Git in one click.** When your document lives in a Git repository, **Publish** commits it - together with the other open documents of that repository - and pushes to `origin`.
 - **A real Mac app.** Tabs, Liquid Glass on macOS 26, dark mode, the system share sheet, find and replace, and syntax-highlighted code in a ~5 MB app.
 
-Looking for a **Typora alternative**, a native **Obsidian**-style editor for single files, or a modern successor to **MacDown**? Marka is free, open source and native.
+Looking for a **Typora alternative**, a native **Obsidian**-style editor for single files, or a modern successor to **MacDown**? Marka is free, native, and its source code is public.
 
 On macOS 26 and later the window, sidebar, toolbar and icon use Liquid Glass; on macOS 14 and 15 Marka uses the classic translucent materials.
 
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/lubino/marka/main/install.sh | bash
 1. Download **`Marka.dmg`** from the **[latest release](https://github.com/lubino/marka/releases/latest)**.
 2. Open the disk image and drag **Marka.app** into **Applications**.
 
-Marka is open source and ad-hoc signed (no paid Apple Developer ID). If Gatekeeper blocks a browser download, choose **Open Anyway** in **System Settings → Privacy & Security**, or run:
+Marka is ad-hoc signed (no paid Apple Developer ID). If Gatekeeper blocks a browser download, choose **Open Anyway** in **System Settings → Privacy & Security**, or run:
 
 ```bash
 xattr -cr /Applications/Marka.app && open /Applications/Marka.app
@@ -200,4 +200,6 @@ Contributors: [AGENTS.md](AGENTS.md) explains how Marka is built and its rules.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT + No Capture License, MITNC-1.1](./LICENSE) (`LicenseRef-MITNC-1.1`), from version 1.2.0 on. It grants MIT-style rights - use, change, share and sell, also commercially - to everyone except the AI companies its Section 2 excludes. That makes Marka source-available, not open source as the OSI defines it. [About the license](https://github.com/the-shop/mitnc).
+
+Versions up to 1.1.1 were released under the MIT License and stay under it.

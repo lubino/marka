@@ -159,4 +159,4 @@ It prints how many pages, words, headings, images and so on the document has. Al
 - The hands-on tutorial: **Help → Marka Tutorial** (also the *Marka Tutorial* folder in the download).
 
 - All keyboard shortcuts: **Help → Keyboard Shortcuts**.
-- Marka is free and open source: https://github.com/lubino/marka
+- Marka is free and its source code is public (MITNC-1.1 license): https://github.com/lubino/marka
