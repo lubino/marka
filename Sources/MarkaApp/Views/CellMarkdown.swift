@@ -293,7 +293,7 @@ final class CellPicture: NSObject {
 
 /// Field editor for table cells: draws `.markaCellImage` pictures on their reserved space, keeps
 /// the caret out of an image's hidden Markdown, and reports clicks on a picture (image card).
-final class CellFieldEditor: NSTextView {
+final class CellFieldEditor: DetachSafeTextView {
     /// Pictures with their rects (this view's coordinates) and character ranges.
     func pictureRects() -> [(rect: CGRect, range: NSRange, picture: CellPicture)] {
         guard let storage = textStorage, let lm = layoutManager, storage.length > 0 else { return [] }

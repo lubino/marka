@@ -9,8 +9,8 @@ final class PublishViewController: NSViewController, NSTextViewDelegate {
     var onCancel: (() -> Void)?
     let snapshot: PublishSnapshot
     private let tabs = NSSegmentedControl()
-    private let messageView = NSTextView()
-    private let diffView = NSTextView()
+    private let messageView = DetachSafeTextView()
+    private let diffView = DetachSafeTextView()
     private let diffFilePopup = NSPopUpButton()
     private let publishButton = NSButton(title: "Publish", target: nil, action: nil)
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
@@ -597,7 +597,7 @@ final class LogDisclosureView: NSView {
         toggle.action = #selector(toggleLog)
         toggle.sizeToFit()
         addSubview(toggle)
-        let text = NSTextView()
+        let text = DetachSafeTextView()
         text.isEditable = false
         text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         text.string = log

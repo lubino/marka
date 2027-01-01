@@ -451,6 +451,27 @@ public final class EditorWindowHarness {
         NSClassFromString("MarkdownDocument") != nil
     }
 
+    /// Is a text view still alive right after its window is gone (AppKit's queued work needs it),
+    /// and freed once the run loop has run?
+    public static func textViewLifetimeAfterClosing() -> (keptForQueuedWork: Bool, freedLater: Bool) {
+        weak var view: MarkdownTextView?
+        autoreleasepool {
+            let window = NSWindow(contentRect: NSRect(x: -4800, y: -4800, width: 300, height: 200),
+                                  styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let text = MarkdownTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200), textContainer: nil)
+            view = text
+            window.contentView?.addSubview(text)
+            text.removeFromSuperview()
+        }
+        let kept = view != nil
+        let end = Date().addingTimeInterval(3)
+        while view != nil, Date() < end {
+            autoreleasepool { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+        }
+        return (kept, view == nil)
+    }
+
     public static func openMarkdownFile(at url: URL, typeName: String) throws -> String {
         let document = try MarkdownDocument(contentsOf: url, ofType: typeName)
         return document.pendingString ?? document.loadedString

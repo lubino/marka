@@ -36,6 +36,9 @@ jobs:
       - name: Build Marka.app
         run: ./scripts/build-app.sh release
 
+      - name: Open a file in the built app
+        run: ./scripts/smoke-test.sh build/Marka.app
+
       - name: Package DMG & ZIP
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: UNIVERSAL=1 ./scripts/package-dmg.sh

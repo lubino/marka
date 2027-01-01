@@ -204,7 +204,7 @@ final class RenderedSourceEditor: NSViewController, NSTextViewDelegate, NSPopove
     private let initial: String
     private let mermaid: Bool
     private let render: (String) -> NSImage
-    private let textView = NSTextView()
+    private let textView = DetachSafeTextView()
     private let preview = NSImageView()
     private var committed = false
 

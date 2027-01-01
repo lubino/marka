@@ -127,6 +127,11 @@ enum MarkaUITests {
         let pristine = EditorWindowHarness.pristineUntitledRule()
         expect(pristine.fresh, "an untouched Untitled is replaced when a file opens (no empty first tab)")
         expect(pristine.typed == false, "an Untitled with text is never replaced")
+        // Opening a file over the untouched Untitled crashed on macOS 26: AppKit's queued drag type
+        // update messaged the closed window's freed text view.
+        let lifetime = EditorWindowHarness.textViewLifetimeAfterClosing()
+        expect(lifetime.keptForQueuedWork, "a text view outlives the work AppKit queued when it left its window")
+        expect(lifetime.freedLater, "a text view without a window is freed once the run loop has run")
         expect(harness.windowSupportsNativeTabs, "new documents prefer tabs")
         let tabs = harness.openAndCloseSecondDocument()
         expect(tabs.tabCount == 2, "a new document opens as a tab in the current window, got \(tabs.tabCount) tab(s)")

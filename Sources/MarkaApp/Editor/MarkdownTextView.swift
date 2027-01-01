@@ -17,7 +17,7 @@ protocol MarkdownTextViewDelegate: AnyObject {
     func markdownTextView(_ view: MarkdownTextView, openAnchor anchor: String)
 }
 
-final class MarkdownTextView: NSTextView {
+final class MarkdownTextView: DetachSafeTextView {
     weak var markdownDelegate: MarkdownTextViewDelegate?
     var mode: EditorMode = .wysiwyg
     var editorSettings = EditorSettings.default
