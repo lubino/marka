@@ -41,6 +41,26 @@ final class FindReplaceViewController: NSViewController, NSSearchFieldDelegate, 
         FindEngine.Options(caseSensitive: matchCase.state == .on, wholeWord: wholeWords.state == .on)
     }
 
+    /// The Replace symbol fitted into the magnifier's size: macOS 26 starts the text after the icon's
+    /// width, so the symbol's own, wider size pushed the Replace text right of the Find text.
+    private static func replaceIcon(size: NSSize) -> NSImage? {
+        guard let symbol = NSImage(systemSymbolName: "arrow.2.squarepath", accessibilityDescription: nil) else { return nil }
+        let scale = min(1, size.width / symbol.size.width, size.height / symbol.size.height)
+        let fitted = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+        let icon = NSImage(size: size, flipped: false) { rect in
+            symbol.draw(in: NSRect(x: rect.midX - fitted.width / 2, y: rect.midY - fitted.height / 2,
+                                   width: fitted.width, height: fitted.height))
+            return true
+        }
+        icon.isTemplate = true
+        icon.accessibilityDescription = "Replace"
+        return icon
+    }
+
+    var testIconSizes: String {
+        [findField, replaceField].map { "\(($0.cell as? NSSearchFieldCell)?.searchButtonCell?.image?.size ?? .zero)" }.joined(separator: " / ")
+    }
+
     override func loadView() {
         for field in [findField, replaceField] {
             field.delegate = self
@@ -56,7 +76,7 @@ final class FindReplaceViewController: NSViewController, NSSearchFieldDelegate, 
         // Replace gets its own icon where Find has the magnifier, so both texts start at the same
         // x (without one the text sat on the field's left edge). Decoration only: no action.
         if let button = (replaceField.cell as? NSSearchFieldCell)?.searchButtonCell {
-            button.image = NSImage(systemSymbolName: "arrow.2.squarepath", accessibilityDescription: "Replace")
+            button.image = Self.replaceIcon(size: button.image?.size ?? NSSize(width: 16, height: 15))
             button.alternateImage = button.image
             button.target = nil
             button.action = nil

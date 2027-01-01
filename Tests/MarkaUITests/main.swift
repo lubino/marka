@@ -1418,7 +1418,7 @@ enum MarkaUITests {
         do {
             let h = EditorWindowHarness()
             let starts = h.findReplaceTextStarts
-            expect(abs(starts.find - starts.replace) < 1, "find and replace text start at the same x, got \(starts)")
+            expect(abs(starts.find - starts.replace) < 1, "find and replace text start at the same x, got \(starts), icons \(h.findReplaceIconSizes)")
             if let dir = ProcessInfo.processInfo.environment["MARKA_PUBLISH_SNAPSHOT_DIR"] {
                 h.findPopoverSnapshot(to: "\(dir)/find.png")
             }

@@ -533,6 +533,8 @@ extension EditorWindowHarness {
 extension EditorWindowHarness {
     public var findReplaceTextStarts: (find: CGFloat, replace: CGFloat) { controller.testFindController.testTextStarts }
 
+    public var findReplaceIconSizes: String { controller.testFindController.testIconSizes }
+
     public func findPopoverSnapshot(to path: String) {
         let find = controller.testFindController
         _ = find.view
