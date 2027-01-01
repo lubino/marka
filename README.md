@@ -46,11 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/lubino/marka/main/install.sh | bash
 1. Download **`Marka.dmg`** from the **[latest release](https://github.com/lubino/marka/releases/latest)**.
 2. Open the disk image and drag **Marka.app** into **Applications**.
 
-Marka is ad-hoc signed (no paid Apple Developer ID). If Gatekeeper blocks a browser download, choose **Open Anyway** in **System Settings → Privacy & Security**, or run:
-
-```bash
-xattr -cr /Applications/Marka.app && open /Applications/Marka.app
-```
+Marka is signed with the Developer ID of ImplCode.com s.r.o. and notarized by Apple, so macOS opens it without extra steps.
 
 ### 3. Zip from GitHub Releases
 
